@@ -43,7 +43,8 @@ async function pedir(metodo, caminho, corpo, cabecalhos = {}) {
   return dados;
 }
 
-function avisar(mensagem) {
+function avisar(mensagem, bom = false) {
+  $("aviso").classList.toggle("bom", bom);
   $("aviso").textContent = mensagem;
   $("aviso").hidden = !mensagem;
 }
@@ -500,6 +501,22 @@ $("tirar-midia").onclick = tentar(async () => {
   const post = await pedir("DELETE", `/posts/${atual}/midia`);
   trocar(post);
   mostrarMidia(post);
+});
+
+$("restaurar").onclick = () => $("arquivo-copia").click();
+$("arquivo-copia").onchange = tentar(async () => {
+  const arquivo = $("arquivo-copia").files[0];
+  $("arquivo-copia").value = "";
+  if (!arquivo) return;
+  await salvar();
+  avisar("Restaurando…", true);
+  const novos = await pedir("POST", "/copia", arquivo, { "Content-Type": "application/zip" });
+  [posts, ideias] = await Promise.all([pedir("GET", "/posts"), pedir("GET", "/ideias")]);
+  await abrir(null);
+  lembrar();
+  const partes = [[novos.posts, "post", "posts"], [novos.ideias, "ideia", "ideias"]]
+    .filter(([n]) => n).map(([n, um, varios]) => `${n} ${n === 1 ? um : varios}`);
+  avisar(partes.length ? `Cópia restaurada: ${partes.join(" e ")}.` : "Tudo o que está nesta cópia já estava aqui.", true);
 });
 
 /* Publicação */

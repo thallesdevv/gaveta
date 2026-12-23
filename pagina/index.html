@@ -4,6 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gaveta</title>
+<meta name="description" content="Guarde ideias, escreva e planeje seus posts do LinkedIn. Grátis e sem cadastro.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Gaveta">
+<meta property="og:title" content="Gaveta: guarde e planeje seus posts do LinkedIn">
+<meta property="og:description" content="Anote ideias, veja a prévia e planeje o mês. Grátis, sem cadastro, e os posts ficam só no seu navegador.">
+<meta property="og:url" content="https://gaveta-lovat.vercel.app/">
+<meta property="og:image" content="https://gaveta-lovat.vercel.app/miniatura.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="pt_BR">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='4' fill='%23114b3f'/><path d='M3 5h10M3 11h10M6.500 8h3' stroke='%23f2b631' stroke-width='1.800' stroke-linecap='round'/></svg>">
 <link rel="stylesheet" href="/estilo.css">
 </head>
@@ -27,6 +38,8 @@
     <button id="abrir-calendario">Calendário</button>
     <button id="abrir-resultados">Resultados</button>
     <a href="/api/copia" download>Baixar cópia de tudo</a>
+    <button id="restaurar">Restaurar uma cópia</button>
+    <input type="file" id="arquivo-copia" accept=".zip,application/zip" hidden>
     <button id="abrir-perfil">Seu nome na prévia</button>
   </nav>
 </aside>

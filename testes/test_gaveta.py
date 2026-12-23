@@ -154,17 +154,59 @@ class TestServidor(unittest.TestCase):
         self.pedir("DELETE", f"/api/posts/{id_}")
         self.assertEqual(list(self.servidor.midias.iterdir()), [])
 
-    def test_copia_tem_banco_e_midias(self):
-        id_ = self.pedir("POST", "/api/posts", {"texto": "Guardado"})[1]["id"]
+    def test_copia_e_restauracao(self):
+        id_ = self.pedir("POST", "/api/posts", {"texto": "Guardado 🔹"})[1]["id"]
+        self.pedir("PATCH", f"/api/posts/{id_}", {"publicado": True, "reacoes": 7})
         self.pedir("PUT", f"/api/posts/{id_}/midia", b"foto", Content_Type="image/png")
-        codigo, dados = self.pedir("GET", "/api/copia")
+        self.pedir("POST", "/api/ideias", {"texto": "Tema"})
+        codigo, copia = self.pedir("GET", "/api/copia")
         self.assertEqual(codigo, 200)
-        with tempfile.TemporaryDirectory() as pasta:
-            zipfile.ZipFile(io.BytesIO(dados)).extractall(pasta)
-            post = Banco(Path(pasta) / "gaveta.db").listar()[0]
-            self.assertEqual(post["texto"], "Guardado")
-            midia = Path(pasta) / "midias" / post["midia_arquivo"]
-            self.assertEqual(midia.read_bytes(), b"foto")
+        antes = self.pedir("GET", "/api/posts")[1][0]
+
+        # Com tudo no lugar, restaurar não repete nada.
+        nada = {"posts": 0, "ideias": 0}
+        self.assertEqual(self.pedir("POST", "/api/copia", copia), (200, nada))
+
+        self.pedir("DELETE", f"/api/posts/{id_}")
+        self.pedir("POST", "/api/posts", {"texto": "Mais novo"})
+        novos = {"posts": 1, "ideias": 0}
+        self.assertEqual(self.pedir("POST", "/api/copia", copia), (200, novos))
+        posts = self.pedir("GET", "/api/posts")[1]
+        self.assertEqual(len(posts), 2)
+        depois = next(p for p in posts if p["texto"] == "Guardado 🔹")
+        for campo in antes.keys() - {"id", "midia_arquivo"}:
+            self.assertEqual(depois[campo], antes[campo], campo)
+        foto = self.pedir("GET", f"/api/posts/{depois['id']}/midia")[1]
+        self.assertEqual(foto, b"foto")
+
+    def test_recusa_copia_estragada(self):
+        def pacote(texto, nome="gaveta.json"):
+            saida = io.BytesIO()
+            with zipfile.ZipFile(saida, "w") as zip_:
+                zip_.writestr(nome, texto)
+                zip_.writestr("midias/../../fora.png", b"x")
+            return saida.getvalue()
+
+        bom = {"texto": "Bom", "comentario": ""}
+        fora = {**bom, "midia_arquivo": "../../fora.png", "midia_tipo": "image/png"}
+        ruins = [
+            b"nada",
+            pacote("{}", "outro.json"),
+            pacote("{"),
+            pacote("[]"),
+            pacote("{}"),
+            # O segundo post é inválido, então o primeiro também não pode entrar.
+            pacote(json.dumps({"posts": [fora, {"texto": 1}], "ideias": []})),
+        ]
+        for corpo in ruins:
+            self.assertEqual(self.pedir("POST", "/api/copia", corpo)[0], 400)
+        self.assertEqual(self.pedir("GET", "/api/posts")[1], [])
+        self.assertEqual(list(self.servidor.midias.iterdir()), [])
+
+        self.pedir("POST", "/api/copia", pacote(json.dumps({"posts": [fora], "ideias": []})))
+        arquivos = [arquivo.name for arquivo in self.servidor.midias.iterdir()]
+        self.assertEqual(len(arquivos), 1)
+        self.assertRegex(arquivos[0], r"^[0-9a-f]{32}\.png$")
 
     def test_ideias_pela_api(self):
         codigo, ideia = self.pedir("POST", "/api/ideias", {"texto": "Tema"})

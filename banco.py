@@ -1,6 +1,7 @@
 """Guarda os posts em um arquivo SQLite."""
 
 import sqlite3
+from collections.abc import Callable
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
@@ -63,7 +64,7 @@ def _numero(valor: Any, campo: str) -> int | None:
     return valor
 
 
-def _horario(valor: Any) -> str | None:
+def _horario(valor: Any, precisao: str = "minutes") -> str | None:
     """Valida um horário local, como ``2026-12-24T09:00``."""
     if valor is None:
         return None
@@ -73,7 +74,7 @@ def _horario(valor: Any) -> str | None:
         raise ValueError("data ou hora inválida") from None
     if horario.tzinfo is not None:
         raise ValueError("use o horário local, sem fuso")
-    return horario.isoformat(timespec="minutes")
+    return horario.isoformat(timespec=precisao)
 
 
 class Banco:
@@ -210,10 +211,55 @@ class Banco:
             conexao.execute("DELETE FROM ideias WHERE id = ?", (id_,))
         return self.obter(novo.lastrowid)
 
-    def copiar_para(self, destino: Path) -> None:
-        """Copia o banco inteiro, mesmo com o sistema em uso."""
-        with closing(self._abrir()) as origem, closing(sqlite3.connect(destino)) as copia:
-            origem.backup(copia)
+    def restaurar(
+        self,
+        copia: dict[str, Any],
+        guardar_midia: Callable[[dict[str, Any]], str | None],
+    ) -> dict[str, int]:
+        """Adiciona o que falta de uma cópia, sem mudar nem repetir o que já existe."""
+        posts, ideias = copia.get("posts"), copia.get("ideias")
+        if not isinstance(posts, list) or not isinstance(ideias, list):
+            raise ValueError("a cópia está incompleta")
+        chave = ("texto", "comentario", "agendado_para", "publicado_em")
+        novos = {"posts": 0, "ideias": 0}
+        with closing(self._abrir()) as conexao, conexao:
+            linhas = conexao.execute("SELECT * FROM posts").fetchall()
+            existentes = {tuple(linha[c] for c in chave) for linha in linhas}
+            for post in posts:
+                if not isinstance(post, dict):
+                    raise ValueError("a cópia tem um post inválido")
+                colunas = {
+                    "texto": _texto(post.get("texto"), "o texto", LIMITE_TEXTO),
+                    "comentario": _texto(
+                        post.get("comentario"), "o comentário", LIMITE_COMENTARIO
+                    ),
+                    "agendado_para": _horario(post.get("agendado_para")),
+                    "publicado_em": _horario(post.get("publicado_em"), "seconds"),
+                    "alterado_em": _horario(post.get("alterado_em"), "seconds")
+                    or _agora(),
+                    **{c: _numero(post.get(c), c) for c in RESULTADOS},
+                }
+                if tuple(colunas[c] for c in chave) in existentes:
+                    continue
+                if arquivo := guardar_midia(post):
+                    colunas["midia_arquivo"] = arquivo
+                    colunas["midia_tipo"] = post["midia_tipo"]
+                    colunas["midia_nome"] = str(post.get("midia_nome") or "arquivo")[:200]
+                nomes = ", ".join(colunas)
+                marcas = ", ".join("?" * len(colunas))
+                conexao.execute(
+                    f"INSERT INTO posts ({nomes}) VALUES ({marcas})",
+                    tuple(colunas.values()),
+                )
+                novos["posts"] += 1
+            guardadas = {i["texto"] for i in conexao.execute("SELECT texto FROM ideias")}
+            for ideia in ideias:
+                valor = ideia.get("texto") if isinstance(ideia, dict) else None
+                texto = _texto(valor, "a ideia", LIMITE_IDEIA)
+                if texto not in guardadas:
+                    conexao.execute("INSERT INTO ideias (texto) VALUES (?)", (texto,))
+                    novos["ideias"] += 1
+        return novos
 
     def perfil(self) -> dict[str, str]:
         with closing(self._abrir()) as conexao:

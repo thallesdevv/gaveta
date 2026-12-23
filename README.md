@@ -51,9 +51,11 @@ Requer Python 3.10 ou mais recente. A página abre em http://127.0.0.1:8765.
 ## Onde ficam os dados
 
 Na pasta `dados/`, que não vai para o Git. O botão "Baixar cópia de
-tudo" gera um ZIP com os posts e as mídias.
+tudo" gera um ZIP com os posts e as mídias, e "Restaurar uma cópia" adiciona o
+que estiver faltando, sem repetir nem apagar nada.
 
-Para restaurar, feche o Gaveta e extraia o ZIP dentro de `dados/`.
+A cópia vale nas duas versões: dá para levar os posts do site para o computador
+e do computador para o site.
 
 ## Como funciona
 

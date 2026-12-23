@@ -19,7 +19,7 @@ from datetime import date
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 from urllib.parse import unquote, urlsplit
 
 from banco import Banco, NaoEncontrado
@@ -40,6 +40,8 @@ MIDIAS = {
 }
 LIMITE_JSON = 100_000
 LIMITE_MIDIA = 200 * 1024 * 1024
+LIMITE_TEXTOS = 100 * 1024 * 1024
+LIMITE_COPIA = 4 * 1024**3 - 1
 
 
 class Erro(Exception):
@@ -113,8 +115,11 @@ class Pedido(BaseHTTPRequestHandler):
                 return self._json(banco.perfil())
             if metodo == "PATCH":
                 return self._json(banco.alterar_perfil(self._ler_json()))
-        if caminho == "/api/copia" and metodo == "GET":
-            return self._enviar_copia()
+        if caminho == "/api/copia":
+            if metodo == "GET":
+                return self._enviar_copia()
+            if metodo == "POST":
+                return self._restaurar_copia()
         if caminho == "/api/ideias":
             if metodo == "GET":
                 return self._json(banco.ideias())
@@ -174,22 +179,25 @@ class Pedido(BaseHTTPRequestHandler):
             raise ValueError("esperava um objeto JSON")
         return dados
 
+    def _receber(self, destino: IO[bytes], limite: int) -> None:
+        falta = self._tamanho(limite)
+        while falta:
+            parte = self.rfile.read(min(falta, 1 << 20))
+            if not parte:
+                raise ValueError("o envio foi interrompido")
+            destino.write(parte)
+            falta -= len(parte)
+
     def _receber_midia(self, id_: int) -> None:
         anterior = self.server.banco.obter(id_)
         tipo = self.headers.get("Content-Type", "")
         if tipo not in MIDIAS:
             raise ValueError("use uma imagem (PNG, JPG, GIF, WebP) ou um vídeo MP4")
-        falta = self._tamanho(LIMITE_MIDIA)
         nome = unquote(self.headers.get("X-Nome", "")).strip()[:200] or "arquivo"
         destino = self.server.midias / f"{uuid.uuid4().hex}{MIDIAS[tipo]}"
         try:
             with destino.open("wb") as arquivo:
-                while falta:
-                    parte = self.rfile.read(min(falta, 1 << 20))
-                    if not parte:
-                        raise ValueError("o envio foi interrompido")
-                    arquivo.write(parte)
-                    falta -= len(parte)
+                self._receber(arquivo, LIMITE_MIDIA)
             post = self.server.banco.definir_midia(id_, destino.name, nome, tipo)
         except BaseException:
             destino.unlink(missing_ok=True)
@@ -205,13 +213,15 @@ class Pedido(BaseHTTPRequestHandler):
         self._enviar(arquivo.read_bytes(), post["midia_tipo"])
 
     def _enviar_copia(self) -> None:
-        """Manda um ZIP com o banco e as mídias."""
+        """Manda um ZIP com os textos e as mídias, igual ao da versão online."""
+        banco = self.server.banco
+        posts = banco.listar()[::-1]
+        dados = {"posts": posts, "ideias": banco.ideias()[::-1], "perfil": banco.perfil()}
         with tempfile.TemporaryDirectory() as pasta:
-            banco, pacote = Path(pasta) / "gaveta.db", Path(pasta) / "copia.zip"
-            self.server.banco.copiar_para(banco)
+            pacote = Path(pasta) / "copia.zip"
             with zipfile.ZipFile(pacote, "w") as zip_:
-                zip_.write(banco, "gaveta.db", zipfile.ZIP_DEFLATED)
-                for post in self.server.banco.listar():
+                zip_.writestr("gaveta.json", json.dumps(dados, ensure_ascii=False, indent=2))
+                for post in posts:
                     midia = self.server.midias / (post["midia_arquivo"] or "")
                     if midia.is_file():
                         zip_.write(midia, f"midias/{midia.name}")
@@ -227,6 +237,43 @@ class Pedido(BaseHTTPRequestHandler):
                     shutil.copyfileobj(arquivo, self.wfile)
                 except ConnectionError:
                     pass  # A pessoa cancelou o download.
+
+    def _restaurar_copia(self) -> None:
+        """Lê o ZIP de uma cópia e adiciona o que ainda não existe aqui."""
+        criados: list[Path] = []
+        with tempfile.TemporaryFile() as pacote:
+            self._receber(pacote, LIMITE_COPIA)
+            try:
+                with zipfile.ZipFile(pacote) as zip_:
+                    if zip_.getinfo("gaveta.json").file_size > LIMITE_TEXTOS:
+                        raise ValueError("a cópia é grande demais")
+                    copia = json.loads(zip_.read("gaveta.json"))
+
+                    def guardar(post: dict[str, Any]) -> str | None:
+                        origem = f"midias/{post.get('midia_arquivo')}"
+                        tipo = post.get("midia_tipo")
+                        if tipo not in MIDIAS or origem not in zip_.namelist():
+                            return None
+                        if zip_.getinfo(origem).file_size > LIMITE_MIDIA:
+                            raise ValueError("a cópia tem um arquivo grande demais")
+                        # O nome do arquivo é sempre novo, nunca o que veio no ZIP.
+                        destino = self.server.midias / f"{uuid.uuid4().hex}{MIDIAS[tipo]}"
+                        criados.append(destino)
+                        with zip_.open(origem) as entrada, destino.open("wb") as saida:
+                            shutil.copyfileobj(entrada, saida)
+                        return destino.name
+
+                    if not isinstance(copia, dict):
+                        raise ValueError("a cópia está incompleta")
+                    novos = self.server.banco.restaurar(copia, guardar)
+            except BaseException as erro:
+                for arquivo in criados:
+                    arquivo.unlink(missing_ok=True)
+                estragado = (zipfile.BadZipFile, KeyError, json.JSONDecodeError)
+                if isinstance(erro, estragado):
+                    raise ValueError("este arquivo não é uma cópia do Gaveta") from None
+                raise
+        self._json(novos)
 
     def _apagar_midia(self, post: dict[str, Any]) -> None:
         if post["midia_arquivo"]:

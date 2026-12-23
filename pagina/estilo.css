@@ -69,6 +69,7 @@ h1 { font: 700 1.6rem/1 "Segoe UI Variable Display", "Segoe UI", sans-serif; let
 /* Escrita */
 main { padding: 24px 32px 40px; }
 #aviso { margin-bottom: 16px; padding: 10px 14px; border-radius: 8px; background: #fbe4e1; color: var(--erro); }
+#aviso.bom { background: var(--verde-claro); color: var(--texto); }
 #na-hora { display: block; width: 100%; margin-bottom: 20px; border-color: var(--sol); background: #fdf0cf; text-align: left; font-weight: 600; }
 #editor { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(300px, 1fr); gap: 36px; max-width: 1180px; }
 .escrita { display: flex; flex-direction: column; gap: 8px; }

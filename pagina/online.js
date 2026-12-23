@@ -127,6 +127,7 @@ async function responder(pedido, caminho) {
   const [, tipo, numero, acao] = caminho.split("/"), id = Number(numero), rota = `${pedido.method} ${tipo}${numero ? "/id" : ""}${acao ? `/${acao}` : ""}`;
   if (rota === "GET posts/id/midia") return enviarMidia(id);
   if (rota === "GET copia") return enviarCopia();
+  if (rota === "POST copia") return json(await restaurarCopia(await pedido.blob()));
   // O corpo é lido antes, porque a gravação não pode esperar por outra coisa.
   const blob = rota === "PUT posts/id/midia" ? await pedido.blob() : null;
   if (blob && !(blob.type in MIDIAS)) throw new Falha("use PNG, JPG, GIF, WebP ou MP4", 415);
@@ -214,4 +215,79 @@ async function enviarCopia() {
   }
   const fim = numeros([4, 0x06054b50], [2, 0], [2, 0], [2, arquivos.length], [2, arquivos.length], [4, tamanhoIndice], [4, lugar], [2, 0]);
   return new Response(new Blob([...partes, ...indice, fim]), { headers: { "Content-Type": "application/zip" } });
+}
+
+/* Restauração */
+
+async function abrirZip(zip) {
+  const ler = async (inicio, tamanho) => new DataView(await zip.slice(inicio, inicio + tamanho).arrayBuffer());
+  // O índice fica no fim, antes de um comentário de até 65 mil letras.
+  const inicio = Math.max(0, zip.size - 65557), final = await ler(inicio, 65557);
+  let fim = final.byteLength - 22;
+  while (fim >= 0 && final.getUint32(fim, true) !== 0x06054b50) fim--;
+  if (fim < 0) throw new Falha("este arquivo não é uma cópia do Gaveta");
+  const indice = await ler(final.getUint32(fim + 16, true), final.getUint32(fim + 12, true)), arquivos = new Map();
+  for (let i = 0, n = final.getUint16(fim + 10, true); n > 0; n--) {
+    const [nome, extra, comentario] = [28, 30, 32].map(k => indice.getUint16(i + k, true));
+    arquivos.set(new TextDecoder().decode(new Uint8Array(indice.buffer, i + 46, nome)), {
+      metodo: indice.getUint16(i + 10, true), tamanho: indice.getUint32(i + 20, true), lugar: indice.getUint32(i + 42, true),
+    });
+    i += 46 + nome + extra + comentario;
+  }
+  return async (nome, tipo) => {
+    const arquivo = arquivos.get(nome);
+    if (!arquivo) return null;
+    const cabeca = await ler(arquivo.lugar, 30), comeco = arquivo.lugar + 30 + cabeca.getUint16(26, true) + cabeca.getUint16(28, true);
+    const conteudo = zip.slice(comeco, comeco + arquivo.tamanho, tipo);
+    if (arquivo.metodo === 0) return conteudo;
+    // Cópias abertas e compactadas de novo por outro programa.
+    return new Response(conteudo.stream().pipeThrough(new DecompressionStream("deflate-raw")), { headers: { "Content-Type": tipo } }).blob();
+  };
+}
+
+const horario = valor => {
+  if (valor == null) return null;
+  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?$/.test(valor)) throw new Falha("a cópia tem uma data inválida");
+  return valor;
+};
+
+async function restaurarCopia(zip) {
+  let ler, copia;
+  try {
+    ler = await abrirZip(zip);
+    copia = JSON.parse(await (await ler("gaveta.json", "application/json")).text());
+  } catch {
+    throw new Falha("este arquivo não é uma cópia do Gaveta");
+  }
+  if (!Array.isArray(copia?.posts) || !Array.isArray(copia.ideias)) throw new Falha("a cópia está incompleta");
+  // Tudo é conferido e lido antes de gravar.
+  const posts = await Promise.all(copia.posts.map(async post => {
+    const midia = post.midia_tipo in MIDIAS ? await ler(`midias/${post.midia_arquivo}`, post.midia_tipo) : null;
+    const novo = {
+      texto: texto(post.texto, LIMITES.texto), comentario: texto(post.comentario, LIMITES.comentario),
+      agendado_para: horario(post.agendado_para), publicado_em: horario(post.publicado_em), alterado_em: horario(post.alterado_em) ?? agora(),
+      midia_arquivo: midia && crypto.randomUUID() + MIDIAS[post.midia_tipo], midia_nome: midia && String(post.midia_nome ?? "arquivo"), midia_tipo: midia && post.midia_tipo,
+    };
+    for (const campo of RESULTADOS) novo[campo] = Number.isInteger(post[campo]) && post[campo] >= 0 ? post[campo] : null;
+    return [novo, midia];
+  }));
+  const ideias = copia.ideias.map(ideia => texto(ideia?.texto, 280));
+  const chave = post => JSON.stringify([post.texto, post.comentario, post.agendado_para, post.publicado_em]);
+  return gravar(async lojas => {
+    const novos = { posts: 0, ideias: 0 };
+    const jaTem = new Set((await promessa(lojas("posts").getAll())).map(chave));
+    for (const [post, midia] of posts) {
+      if (jaTem.has(chave(post))) continue;
+      if (midia) lojas("midias").put(midia, post.midia_arquivo);
+      await promessa(lojas("posts").add(post));
+      novos.posts++;
+    }
+    const guardadas = new Set((await promessa(lojas("ideias").getAll())).map(ideia => ideia.texto));
+    for (const ideia of ideias) {
+      if (guardadas.has(ideia)) continue;
+      await promessa(lojas("ideias").add({ texto: ideia }));
+      novos.ideias++;
+    }
+    return novos;
+  });
 }
