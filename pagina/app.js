@@ -1,0 +1,551 @@
+"use strict";
+
+const $ = id => document.getElementById(id);
+const LINKEDIN = "https://www.linkedin.com/feed/?shareActive=true";
+const LIMITE_MIDIA = 200 * 1024 * 1024;
+const RESULTADOS = ["visualizacoes", "reacoes", "total_comentarios"];
+const MODELOS = [
+  ["Página em branco", "Você já sabe o que dizer.", ""],
+  ["O que aprendi", "Uma descoberta e três lições.",
+    "[A descoberta, em uma frase curta]\n\n[O que aconteceu, com um número ou exemplo]\n\nO que aprendi:\n\n🔹 [Lição 1]\n🔹 [Lição 2]\n🔹 [Lição 3]\n\n[Uma pergunta para quem está lendo]"],
+  ["Projeto novo", "O problema, a solução e o resultado.",
+    "[O problema que você quis resolver]\n\nPor isso criei [nome do projeto]: [o que ele faz, sem termos técnicos].\n\nComo funciona:\n\n1. [Passo 1]\n2. [Passo 2]\n3. [Passo 3]\n\nUsei [tecnologias]. O mais difícil foi [desafio].\n\nO link está nos comentários. O que você melhoraria?"],
+  ["Dica rápida", "Um erro comum e como evitar.",
+    "[O erro que muita gente comete]\n\nEu também fazia isso, até [o que mudou].\n\nAgora faço assim:\n\n[A dica, com um exemplo]\n\nVocê faz de outro jeito?"],
+];
+
+const TELAS = ["vazio", "editor", "calendario", "resultados"];
+
+let posts = [], ideias = [], mes = new Date(), perfil = {}, atual = null, aba = "rascunho", aberta = false;
+let pendente = {}, espera = 0, fila = Promise.resolve();
+const avisados = new Set();
+
+/* Conversa com o servidor */
+
+async function pedir(metodo, caminho, corpo, cabecalhos = {}) {
+  const json = corpo !== undefined && !(corpo instanceof File);
+  let resposta;
+  try {
+    resposta = await fetch(`/api${caminho}`, {
+      method: metodo,
+      headers: { "X-Gaveta": "1", ...(json && { "Content-Type": "application/json" }), ...cabecalhos },
+      body: json ? JSON.stringify(corpo) : corpo,
+    });
+  } catch {
+    throw new Error("O Gaveta foi fechado. Abra de novo com: python app.py");
+  }
+  const dados = await resposta.json();
+  if (!resposta.ok) throw new Error(`Não deu certo: ${dados.erro}.`);
+  return dados;
+}
+
+function avisar(mensagem) {
+  $("aviso").textContent = mensagem;
+  $("aviso").hidden = !mensagem;
+}
+
+// Executa uma ação e mostra o erro na tela, se houver.
+const tentar = acao => async evento => {
+  try { avisar(""); await acao(evento); } catch (erro) { avisar(erro.message); }
+};
+
+function trocar(post) {
+  posts = posts.map(p => p.id === post.id ? post : p);
+}
+
+/* Salvamento automático */
+
+function anotar(campo, valor) {
+  Object.assign(posts.find(p => p.id === atual), { [campo]: valor });
+  pendente[campo] = valor;
+  $("salvo").textContent = "Salvando…";
+  clearTimeout(espera);
+  espera = setTimeout(() => salvar().catch(erro => avisar(erro.message)), 500);
+}
+
+// Os envios vão em fila, para um texto antigo nunca passar por cima do novo.
+function salvar() {
+  clearTimeout(espera);
+  const id = atual, dados = pendente;
+  if (!Object.keys(dados).length) return fila;
+  pendente = {};
+  const envio = fila.then(async () => {
+    try {
+      await pedir("PATCH", `/posts/${id}`, dados);
+      if (id === atual && !Object.keys(pendente).length) $("salvo").textContent = "Salvo";
+    } catch (erro) {
+      if (id === atual) {
+        pendente = { ...dados, ...pendente };
+        $("salvo").textContent = "Não salvo";
+      }
+      throw erro;
+    }
+  });
+  fila = envio.catch(() => {});
+  return envio;
+}
+
+async function alterar(dados) {
+  await salvar();
+  trocar(await pedir("PATCH", `/posts/${atual}`, dados));
+}
+
+/* Lista */
+
+const titulo = post => post.texto.trim().split("\n")[0] || "Post sem texto";
+const local = data => new Date(data.getTime() - data.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+const atrasado = post => post.situacao === "agendado" && post.agendado_para <= local(new Date());
+
+function quando(texto) {
+  const data = new Date(texto), hoje = new Date(), amanha = new Date();
+  amanha.setDate(hoje.getDate() + 1);
+  const hora = data.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  if (data.toDateString() === hoje.toDateString()) return `hoje, ${hora}`;
+  if (data.toDateString() === amanha.toDateString()) return `amanhã, ${hora}`;
+  return `${data.toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short" })}, ${hora}`;
+}
+
+function mostrarLista() {
+  for (const botao of $("abas").children) {
+    const { situacao } = botao.dataset;
+    botao.setAttribute("aria-pressed", situacao === aba);
+    botao.querySelector("b").textContent = situacao === "ideia" ? ideias.length : posts.filter(p => p.situacao === situacao).length;
+  }
+  if (aba === "ideia") return mostrarIdeias();
+  const ordem = {
+    rascunho: (a, b) => b.id - a.id,
+    agendado: (a, b) => a.agendado_para.localeCompare(b.agendado_para),
+    publicado: (a, b) => b.publicado_em.localeCompare(a.publicado_em),
+  };
+  const visiveis = posts.filter(p => p.situacao === aba).sort(ordem[aba]);
+  $("lista").replaceChildren(...visiveis.map(post => {
+    const item = document.createElement("li"), botao = document.createElement("button"), nome = document.createElement("span");
+    nome.textContent = titulo(post);
+    botao.append(nome);
+    if (aba !== "rascunho") {
+      const data = document.createElement("small");
+      data.textContent = atrasado(post) ? "Hora de publicar" : quando(post.publicado_em ?? post.agendado_para);
+      data.classList.toggle("atrasado", atrasado(post));
+      botao.append(data);
+    }
+    if (post.id === atual) botao.setAttribute("aria-current", "true");
+    botao.onclick = tentar(() => abrir(post.id));
+    item.append(botao);
+    return item;
+  }));
+  if (!visiveis.length) dizerQueNaoHa();
+}
+
+function dizerQueNaoHa() {
+  const nada = document.createElement("p");
+  nada.textContent = {
+    ideia: "Anote ali em cima qualquer assunto que renda um post.",
+    rascunho: "Nenhum rascunho.",
+    agendado: "Escolha uma data em um rascunho para ele aparecer aqui.",
+    publicado: "Os posts que você publicar ficam guardados aqui.",
+  }[aba];
+  $("lista").replaceChildren(nada);
+}
+
+function botao(texto, acao, classe = "") {
+  const novo = document.createElement("button");
+  novo.textContent = texto;
+  novo.className = classe;
+  novo.onclick = tentar(acao);
+  return novo;
+}
+
+function mostrarIdeias() {
+  $("lista").replaceChildren(...ideias.map(ideia => {
+    const item = document.createElement("li"), texto = document.createElement("span");
+    item.className = "ideia";
+    texto.textContent = ideia.texto;
+    const apagar = botao("×", async () => {
+      await pedir("DELETE", `/ideias/${ideia.id}`);
+      ideias = ideias.filter(i => i.id !== ideia.id);
+      mostrarLista();
+    });
+    apagar.ariaLabel = apagar.title = "Apagar ideia";
+    item.append(texto, botao("Escrever", async () => {
+      await salvar();
+      const post = await pedir("POST", `/ideias/${ideia.id}/escrever`);
+      ideias = ideias.filter(i => i.id !== ideia.id);
+      await entrar(post);
+    }), apagar);
+    return item;
+  }));
+  if (!ideias.length) dizerQueNaoHa();
+}
+
+/* Telas */
+
+function mostrarTela(nome) {
+  for (const tela of TELAS) $(tela).hidden = tela !== nome;
+  for (const tela of ["calendario", "resultados"]) $(`abrir-${tela}`).ariaCurrent = tela === nome ? "page" : null;
+}
+
+async function irPara(nome) {
+  await salvar();
+  atual = null;
+  mostrarTela(nome);
+  if (nome === "calendario") mostrarCalendario(); else mostrarResultados();
+  mostrarLista();
+  lembrar();
+}
+
+const diaDe = post => (post.publicado_em ?? post.agendado_para ?? "").slice(0, 10);
+
+function mostrarCalendario() {
+  const ano = mes.getFullYear(), m = mes.getMonth(), hoje = local(new Date()).slice(0, 10);
+  $("mes").textContent = mes.toLocaleDateString("pt-BR", { month: "long", year: "numeric" });
+  const chave = local(new Date(ano, m, 1, 12)).slice(0, 7);
+  const doMes = posts.filter(p => diaDe(p).startsWith(chave));
+  const feitos = doMes.filter(p => p.situacao === "publicado").length, marcados = doMes.length - feitos;
+  $("ritmo").textContent = doMes.length
+    ? `${feitos} ${feitos === 1 ? "publicado" : "publicados"} e ${marcados} ${marcados === 1 ? "agendado" : "agendados"} neste mês.`
+    : "Nada neste mês. Clique em um dia para marcar um post.";
+  const quantos = new Date(ano, m + 1, 0).getDate();
+  const dias = Array.from({ length: quantos }, (_, i) => {
+    const dia = document.createElement("div"), data = `${chave}-${String(i + 1).padStart(2, "0")}`;
+    dia.className = "dia";
+    dia.classList.toggle("hoje", data === hoje);
+    dia.classList.toggle("passado", data < hoje);
+    if (data < hoje) {
+      const numero = document.createElement("span");
+      numero.textContent = i + 1;
+      dia.append(numero);
+    } else {
+      const criarNoDia = botao(i + 1, () => criarEm(data), "criar");
+      criarNoDia.ariaLabel = criarNoDia.title = `Novo post no dia ${i + 1}`;
+      dia.append(criarNoDia);
+    }
+    const doDia = doMes.filter(p => diaDe(p) === data);
+    doDia.sort((a, b) => (a.publicado_em ?? a.agendado_para).localeCompare(b.publicado_em ?? b.agendado_para));
+    for (const post of doDia) {
+      const feito = post.situacao === "publicado";
+      const marcado = botao(titulo(post), () => abrir(post.id), feito ? "marcado feito" : "marcado");
+      marcado.title = `${feito ? "Publicado" : "Agendado"}: ${titulo(post)}`;
+      dia.append(marcado);
+    }
+    return dia;
+  });
+  dias[0].style.gridColumnStart = new Date(ano, m, 1).getDay() + 1;
+  $("dias").replaceChildren(...dias);
+}
+
+async function criarEm(data) {
+  let hora = `${data}T09:00`;
+  // Hoje, às 9h já pode ter passado: marca para daqui a uma hora.
+  if (hora <= local(new Date())) hora = local(new Date(Date.now() + 3600000));
+  const post = await pedir("POST", "/posts", {});
+  await entrar(await pedir("PATCH", `/posts/${post.id}`, { agendado_para: hora }));
+}
+
+const numero = n => (n ?? 0).toLocaleString("pt-BR");
+
+function mostrarResultados() {
+  const publicados = posts.filter(p => p.situacao === "publicado");
+  const medidos = publicados.filter(p => p.visualizacoes !== null).sort((a, b) => b.visualizacoes - a.visualizacoes);
+  const faltam = publicados.filter(p => p.visualizacoes === null);
+  const maior = medidos[0]?.visualizacoes ?? 0;
+  const media = medidos.reduce((soma, p) => soma + p.visualizacoes, 0) / medidos.length;
+  $("resumo").textContent = medidos.length > 1
+    ? `Seu post mais visto teve ${numero(maior)} visualizações. A média é ${numero(Math.round(media))}.`
+    : medidos.length ? "Anote os números de mais um post para comparar."
+      : publicados.length ? "Abra um post publicado e anote os números que o LinkedIn mostra."
+        : "Quando você publicar um post, anote aqui como ele foi.";
+  $("tabela").hidden = $("nota-interacao").hidden = !medidos.length;
+  $("linhas").replaceChildren(...medidos.map(post => {
+    const linha = document.createElement("tr");
+    const celulas = Array.from({ length: 5 }, () => linha.insertCell());
+    celulas[0].append(botao(titulo(post), () => abrir(post.id)));
+    const medida = document.createElement("div"), barra = document.createElement("i");
+    medida.className = "medida";
+    // Sobra espaço para o número ao lado da maior barra.
+    barra.style.width = `${maior ? 72 * post.visualizacoes / maior : 0}%`;
+    medida.append(barra, numero(post.visualizacoes));
+    celulas[1].append(medida);
+    const interacao = post.visualizacoes ? 100 * (post.reacoes + post.total_comentarios) / post.visualizacoes : 0;
+    [[numero(post.reacoes), "reações"], [numero(post.total_comentarios), "comentários"],
+      [`${interacao.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`, "de interação"]].forEach(([valor, nome], i) => {
+      celulas[i + 2].textContent = valor;
+      celulas[i + 2].dataset.nome = nome;
+    });
+    return linha;
+  }));
+  $("faltam").hidden = !faltam.length;
+  $("lista-faltam").replaceChildren(...faltam.map(post => {
+    const item = document.createElement("li");
+    item.append(botao(titulo(post), async () => { await abrir(post.id); $("visualizacoes").focus(); }));
+    return item;
+  }));
+}
+
+/* Editor */
+
+async function abrir(id) {
+  await salvar();
+  atual = id;
+  aberta = false;
+  const post = posts.find(p => p.id === id);
+  mostrarTela(post ? "editor" : "vazio");
+  if (post) {
+    aba = post.situacao;
+    $("texto").value = post.texto;
+    $("comentario").value = post.comentario;
+    $("salvo").textContent = "";
+    mostrarSituacao(post);
+    mostrarMidia(post);
+    mostrarPrevia();
+  }
+  mostrarLista();
+}
+
+function mostrarSituacao(post) {
+  const publicado = post.situacao === "publicado";
+  const data = post.agendado_para ?? "";
+  if ($("agendado").value !== data) $("agendado").value = data;
+  $("agendado").parentElement.hidden = publicado;
+  $("numeros").hidden = !publicado;
+  for (const campo of RESULTADOS) $(campo).value = post[campo] ?? "";
+  $("tirar-data").hidden = publicado || !post.agendado_para;
+  $("voltar-rascunho").hidden = !publicado;
+  $("publicar").textContent = publicado ? "Publicar de novo" : "Publicar no LinkedIn";
+  $("excluir").textContent = "Excluir";
+  $("excluir").classList.remove("confirmar");
+}
+
+function mostrarMidia(post) {
+  $("midia-nome").textContent = post.midia_nome ?? "";
+  $("tirar-midia").hidden = !post.midia_nome;
+  $("por-midia").textContent = post.midia_nome ? "Trocar arquivo" : "Adicionar imagem ou vídeo";
+  $("previa-midia").replaceChildren();
+  if (!post.midia_nome) return;
+  const video = post.midia_tipo.startsWith("video/"), midia = document.createElement(video ? "video" : "img");
+  midia.src = `/api/posts/${post.id}/midia?${post.midia_arquivo}`;
+  if (video) midia.controls = true; else midia.alt = "Imagem do post";
+  $("previa-midia").append(midia);
+}
+
+function dicas(texto) {
+  const lista = [], primeira = texto.trim().split("\n")[0];
+  if (/\[[^\]\n]+\]/.test(texto)) lista.push("Ainda há trechos entre colchetes para preencher.");
+  if (primeira.length > 140) lista.push("A primeira linha está longa e pode ser cortada. Tente dizer o principal em até 140 caracteres.");
+  if (/https?:\/\/|www\./i.test(texto)) lista.push("Há um link no texto. Se preferir, deixe-o no primeiro comentário.");
+  const hashtags = texto.match(/#[\p{L}\p{N}_]+/gu)?.length ?? 0;
+  if (hashtags > 5) lista.push(`São ${hashtags} hashtags. De três a cinco costumam bastar.`);
+  if (texto.split(/\n\s*\n/).some(p => p.length > 400)) lista.push("Há um parágrafo longo. No celular, parágrafos curtos são mais fáceis de ler.");
+  return lista;
+}
+
+function mostrarPrevia() {
+  const texto = $("texto").value.trim(), previa = $("previa-texto");
+  $("contagem").textContent = `${$("texto").value.length.toLocaleString("pt-BR")} de 3.000 caracteres`;
+  $("dicas").replaceChildren(...dicas(texto).map(dica => {
+    const item = document.createElement("li");
+    item.textContent = dica;
+    return item;
+  }));
+  previa.textContent = texto || "Seu texto aparece aqui enquanto você escreve.";
+  previa.classList.toggle("sem-texto", !texto);
+  previa.classList.add("cortado");
+  const cortou = previa.scrollHeight > previa.clientHeight + 4;
+  previa.classList.toggle("cortado", !aberta);
+  $("mais").hidden = !cortou;
+  $("mais").textContent = aberta ? "menos" : "…mais";
+  $("publicar").disabled = !texto;
+}
+
+function mostrarPerfil() {
+  $("autor").textContent = perfil.nome || "Seu nome";
+  $("descricao").textContent = perfil.descricao || "Seu título profissional";
+  $("inicial").textContent = [...(perfil.nome || "?")][0].toUpperCase();
+}
+
+/* Lembretes */
+
+function lembrar() {
+  const vencidos = posts.filter(atrasado);
+  $("na-hora").hidden = !vencidos.length || (vencidos.length === 1 && vencidos[0].id === atual);
+  $("na-hora").textContent = vencidos.length === 1
+    ? `Hora de publicar: ${titulo(vencidos[0])}` : `${vencidos.length} posts esperando para publicar`;
+  $("na-hora").onclick = tentar(async () => { await abrir(vencidos[0].id); lembrar(); });
+  document.title = vencidos.length ? `(${vencidos.length}) Gaveta` : "Gaveta";
+  for (const post of vencidos) {
+    if (avisados.has(post.id + post.agendado_para)) continue;
+    avisados.add(post.id + post.agendado_para);
+    if (window.Notification?.permission !== "granted") continue;
+    const aviso = new Notification("Hora de publicar no LinkedIn", { body: titulo(post) });
+    aviso.onclick = () => { focus(); abrir(post.id); };
+  }
+}
+
+/* Botões */
+
+async function criar(texto) {
+  await salvar();
+  await entrar(await pedir("POST", "/posts", { texto }));
+}
+
+// Mostra um post que acabou de ser criado.
+async function entrar(post) {
+  posts.unshift(post);
+  await abrir(post.id);
+  lembrar();
+  $("texto").setSelectionRange(0, 0);
+  $("texto").scrollTop = 0;
+  $("texto").focus();
+}
+
+for (const [nome, descricao, texto] of MODELOS) {
+  const botao = document.createElement("button"), forte = document.createElement("strong"), linha = document.createElement("span");
+  forte.textContent = nome;
+  linha.textContent = descricao;
+  botao.append(forte, linha);
+  botao.onclick = tentar(() => criar(texto));
+  $("modelos").append(botao);
+}
+
+$("novo").onclick = tentar(async () => { await abrir(null); lembrar(); });
+for (const botao of $("abas").children) botao.onclick = () => { aba = botao.dataset.situacao; mostrarLista(); };
+$("texto").oninput = () => { anotar("texto", $("texto").value); mostrarPrevia(); mostrarLista(); };
+$("form-ideia").onsubmit = evento => {
+  evento.preventDefault();
+  tentar(async () => {
+    const texto = $("ideia").value.trim();
+    if (!texto) return;
+    ideias.unshift(await pedir("POST", "/ideias", { texto }));
+    $("ideia").value = "";
+    aba = "ideia";
+    mostrarLista();
+  })();
+};
+for (const campo of RESULTADOS) {
+  $(campo).oninput = () => {
+    if ($(campo).checkValidity()) anotar(campo, $(campo).value === "" ? null : Number($(campo).value));
+  };
+}
+$("abrir-calendario").onclick = tentar(() => { mes = new Date(); return irPara("calendario"); });
+$("abrir-resultados").onclick = tentar(() => irPara("resultados"));
+for (const [id, passo] of [["mes-anterior", -1], ["mes-seguinte", 1]]) {
+  $(id).onclick = () => { mes = new Date(mes.getFullYear(), mes.getMonth() + passo, 1); mostrarCalendario(); };
+}
+$("mes-hoje").onclick = () => { mes = new Date(); mostrarCalendario(); };
+$("duplicar").onclick = tentar(async () => {
+  await salvar();
+  await entrar(await pedir("POST", `/posts/${atual}/duplicar`));
+});
+$("comentario").oninput = () => anotar("comentario", $("comentario").value);
+$("mais").onclick = () => { aberta = !aberta; mostrarPrevia(); };
+
+$("agendado").onchange = tentar(async () => {
+  const valor = $("agendado").value;
+  // Enquanto o ano é digitado, passa por valores como 0002 e 0202.
+  if (valor < "2000") return;
+  // O navegador só deixa pedir permissão logo depois de uma ação da pessoa.
+  if (window.Notification?.permission === "default") Notification.requestPermission();
+  await alterar({ agendado_para: valor });
+  await abrir(atual);
+  lembrar();
+});
+$("tirar-data").onclick = tentar(async () => { await alterar({ agendado_para: null }); await abrir(atual); lembrar(); });
+$("voltar-rascunho").onclick = tentar(async () => { await alterar({ publicado: false }); await abrir(atual); lembrar(); });
+
+$("excluir").onclick = tentar(async () => {
+  if (!$("excluir").classList.contains("confirmar")) {
+    $("excluir").classList.add("confirmar");
+    $("excluir").textContent = "Excluir mesmo?";
+    return;
+  }
+  clearTimeout(espera);
+  pendente = {};
+  await fila;
+  await pedir("DELETE", `/posts/${atual}`);
+  posts = posts.filter(p => p.id !== atual);
+  await abrir(null);
+  lembrar();
+});
+$("excluir").onblur = () => mostrarSituacao(posts.find(p => p.id === atual) ?? {});
+
+$("por-midia").onclick = () => $("arquivo").click();
+$("arquivo").onchange = tentar(async () => {
+  const arquivo = $("arquivo").files[0], id = atual;
+  $("arquivo").value = "";
+  if (!arquivo) return;
+  if (!$("arquivo").accept.split(",").includes(arquivo.type)) throw new Error("Use uma imagem (PNG, JPG, GIF, WebP) ou um vídeo MP4.");
+  if (arquivo.size > LIMITE_MIDIA) throw new Error("O arquivo passa de 200 MB.");
+  await salvar();
+  $("midia-nome").textContent = "Enviando…";
+  try {
+    trocar(await pedir("PUT", `/posts/${id}/midia`, arquivo, { "Content-Type": arquivo.type, "X-Nome": encodeURIComponent(arquivo.name) }));
+  } finally {
+    if (id === atual) mostrarMidia(posts.find(p => p.id === id));
+  }
+});
+$("tirar-midia").onclick = tentar(async () => {
+  await salvar();
+  const post = await pedir("DELETE", `/posts/${atual}/midia`);
+  trocar(post);
+  mostrarMidia(post);
+});
+
+/* Publicação */
+
+$("publicar").onclick = tentar(async () => {
+  await salvar();
+  const post = posts.find(p => p.id === atual);
+  $("passo-midia").hidden = !post.midia_nome;
+  $("passo-comentario").hidden = !post.comentario.trim();
+  $("baixar").href = `/api/posts/${post.id}/midia`;
+  $("baixar").download = post.midia_nome ?? "";
+  $("passos-aviso").textContent = "";
+  $("passos").showModal();
+});
+
+async function copiar(texto, mensagem) {
+  try {
+    await navigator.clipboard.writeText(texto);
+    $("passos-aviso").textContent = mensagem;
+    return true;
+  } catch {
+    $("passos-aviso").textContent = "O navegador não deixou copiar. Copie o texto direto do editor.";
+    return false;
+  }
+}
+
+$("copiar-abrir").onclick = async () => {
+  if (await copiar($("texto").value.trim(), "Texto copiado. No LinkedIn, cole com Ctrl+V.")) open(LINKEDIN, "_blank", "noopener");
+};
+$("copiar-comentario").onclick = () => copiar($("comentario").value.trim(), "Comentário copiado.");
+$("fechar-passos").onclick = () => $("passos").close();
+$("publiquei").onclick = tentar(async () => {
+  $("passos").close();
+  await alterar({ publicado: true });
+  await abrir(atual);
+  lembrar();
+});
+
+$("abrir-perfil").onclick = () => {
+  $("perfil-nome").value = perfil.nome;
+  $("perfil-descricao").value = perfil.descricao;
+  $("perfil").showModal();
+};
+$("form-perfil").onsubmit = tentar(async () => {
+  perfil = await pedir("PATCH", "/perfil", { nome: $("perfil-nome").value.trim(), descricao: $("perfil-descricao").value.trim() });
+  mostrarPerfil();
+});
+
+/* Começo */
+
+addEventListener("pagehide", () => {
+  if (!Object.keys(pendente).length) return;
+  fetch(`/api/posts/${atual}`, { method: "PATCH", keepalive: true, headers: { "X-Gaveta": "1" }, body: JSON.stringify(pendente) });
+});
+
+tentar(async () => {
+  [posts, ideias, perfil] = await Promise.all([pedir("GET", "/posts"), pedir("GET", "/ideias"), pedir("GET", "/perfil")]);
+  mostrarPerfil();
+  await abrir((posts.find(atrasado) ?? posts.find(p => p.situacao === "rascunho"))?.id ?? null);
+  lembrar();
+  setInterval(() => { lembrar(); mostrarLista(); }, 30000);
+})();

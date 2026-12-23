@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gaveta</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='4' fill='%23114b3f'/><path d='M3 5h10M3 11h10M6.500 8h3' stroke='%23f2b631' stroke-width='1.800' stroke-linecap='round'/></svg>">
+<link rel="stylesheet" href="/estilo.css">
+</head>
+<body>
+<aside>
+  <header>
+    <h1>Gaveta</h1>
+    <button class="forte" id="novo">Novo post</button>
+  </header>
+  <form id="form-ideia">
+    <input id="ideia" maxlength="280" autocomplete="off" aria-label="Anotar uma ideia" placeholder="Anote uma ideia e aperte Enter">
+  </form>
+  <nav id="abas" aria-label="Situação dos posts">
+    <button data-situacao="ideia">Ideias <b></b></button>
+    <button data-situacao="rascunho">Rascunhos <b></b></button>
+    <button data-situacao="agendado">Agendados <b></b></button>
+    <button data-situacao="publicado">Publicados <b></b></button>
+  </nav>
+  <ul id="lista"></ul>
+  <nav id="atalhos" aria-label="Outras telas">
+    <button id="abrir-calendario">Calendário</button>
+    <button id="abrir-resultados">Resultados</button>
+    <a href="/api/copia" download>Baixar cópia de tudo</a>
+    <button id="abrir-perfil">Seu nome na prévia</button>
+  </nav>
+</aside>
+
+<main>
+  <p id="aviso" role="alert" hidden></p>
+  <button id="na-hora" hidden></button>
+
+  <section id="vazio" hidden>
+    <h2>O que você quer contar?</h2>
+    <p>Comece com uma estrutura pronta ou com a página em branco. Tudo fica salvo só neste computador.</p>
+    <div id="modelos"></div>
+  </section>
+
+  <section id="editor" hidden>
+    <div class="escrita">
+      <fieldset id="numeros">
+        <legend>Como foi este post?</legend>
+        <label>Visualizações <input type="number" min="0" max="1000000000" id="visualizacoes"></label>
+        <label>Reações <input type="number" min="0" max="1000000000" id="reacoes"></label>
+        <label>Comentários <input type="number" min="0" max="1000000000" id="total_comentarios"></label>
+      </fieldset>
+      <div class="linha">
+        <label for="texto">Texto do post</label>
+        <span id="salvo" role="status"></span>
+      </div>
+      <textarea id="texto" maxlength="3000" placeholder="A primeira linha decide se a pessoa continua lendo."></textarea>
+      <div class="linha">
+        <span id="contagem"></span>
+        <span id="midia-nome"></span>
+        <button class="discreto" id="tirar-midia" hidden>Tirar</button>
+        <button class="discreto" id="por-midia">Adicionar imagem ou vídeo</button>
+        <input type="file" id="arquivo" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4" hidden>
+      </div>
+      <ul id="dicas"></ul>
+      <label for="comentario">Primeiro comentário</label>
+      <textarea id="comentario" maxlength="1250" placeholder="Bom lugar para o link do projeto."></textarea>
+      <div class="acoes">
+        <button class="forte" id="publicar">Publicar no LinkedIn</button>
+        <label class="quando">Lembrar em <input type="datetime-local" id="agendado"></label>
+        <button class="discreto" id="tirar-data" hidden>Tirar data</button>
+        <button class="discreto" id="voltar-rascunho" hidden>Marcar como não publicado</button>
+        <button class="discreto" id="duplicar">Duplicar</button>
+        <button class="discreto perigo" id="excluir">Excluir</button>
+      </div>
+    </div>
+
+    <div class="previa">
+      <h2>Como vai aparecer</h2>
+      <article>
+        <div class="autor">
+          <span id="inicial" aria-hidden="true"></span>
+          <div><strong id="autor"></strong><span id="descricao"></span></div>
+        </div>
+        <p id="previa-texto"></p>
+        <button id="mais" hidden>…mais</button>
+        <div id="previa-midia"></div>
+      </article>
+      <p class="nota">A prévia é aproximada. O corte do texto muda um pouco entre celular e computador.</p>
+    </div>
+  </section>
+
+  <section id="calendario" hidden>
+    <div class="linha">
+      <h2 id="mes"></h2>
+      <button id="mes-anterior" aria-label="Mês anterior">‹</button>
+      <button id="mes-hoje">Hoje</button>
+      <button id="mes-seguinte" aria-label="Próximo mês">›</button>
+    </div>
+    <p id="ritmo"></p>
+    <div id="semana" aria-hidden="true"><span>dom</span><span>seg</span><span>ter</span><span>qua</span><span>qui</span><span>sex</span><span>sáb</span></div>
+    <div id="dias"></div>
+  </section>
+
+  <section id="resultados" hidden>
+    <h2>Resultados</h2>
+    <p id="resumo"></p>
+    <table id="tabela">
+      <thead><tr><th>Post</th><th>Visualizações</th><th>Reações</th><th>Comentários</th><th>Interação</th></tr></thead>
+      <tbody id="linhas"></tbody>
+    </table>
+    <p class="nota" id="nota-interacao">Interação é a soma de reações e comentários dividida pelas visualizações.</p>
+    <div id="faltam"><h3>Faltam os números</h3><ul id="lista-faltam"></ul></div>
+  </section>
+</main>
+
+<dialog id="passos" aria-labelledby="passos-titulo">
+  <h2 id="passos-titulo">Publicar no LinkedIn</h2>
+  <ol>
+    <li><p>Copie o texto e abra o LinkedIn.</p><button class="forte" id="copiar-abrir">Copiar e abrir</button></li>
+    <li id="passo-midia"><p>Cole o texto e anexe o arquivo.</p><a id="baixar" class="botao">Baixar arquivo</a></li>
+    <li id="passo-comentario"><p>Depois de publicar, cole o primeiro comentário.</p><button id="copiar-comentario">Copiar comentário</button></li>
+  </ol>
+  <p id="passos-aviso" role="status"></p>
+  <div class="acoes">
+    <button class="forte" id="publiquei">Já publiquei</button>
+    <button class="discreto" id="fechar-passos">Fechar</button>
+  </div>
+</dialog>
+
+<dialog id="perfil" aria-labelledby="perfil-titulo">
+  <form method="dialog" id="form-perfil">
+    <h2 id="perfil-titulo">Seu nome na prévia</h2>
+    <label>Nome <input id="perfil-nome" maxlength="100" autocomplete="off"></label>
+    <label>Título profissional <input id="perfil-descricao" maxlength="220" autocomplete="off"></label>
+    <div class="acoes"><button class="forte">Salvar</button></div>
+  </form>
+</dialog>
+<script src="/app.js"></script>
+</body>
+</html>

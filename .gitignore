@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+dados/
+dados-copia-*/
+*.mp4

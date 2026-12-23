@@ -1,0 +1,202 @@
+import http.client
+import io
+import json
+import sqlite3
+import tempfile
+import threading
+import unittest
+import zipfile
+from contextlib import closing
+from pathlib import Path
+
+from app import Servidor
+from banco import Banco, NaoEncontrado
+
+
+class TestBanco(unittest.TestCase):
+    def setUp(self):
+        pasta = tempfile.TemporaryDirectory()
+        self.addCleanup(pasta.cleanup)
+        self.arquivo = Path(pasta.name) / "teste.db"
+        self.banco = Banco(self.arquivo)
+
+    def test_situacao_segue_as_datas(self):
+        id_ = self.banco.criar("Olá")["id"]
+        self.assertEqual(self.banco.obter(id_)["situacao"], "rascunho")
+        post = self.banco.alterar(id_, {"agendado_para": "2030-01-02T09:00"})
+        self.assertEqual(post["situacao"], "agendado")
+        post = self.banco.alterar(id_, {"publicado": True})
+        self.assertEqual(post["situacao"], "publicado")
+        post = self.banco.alterar(id_, {"publicado": False, "agendado_para": None})
+        self.assertEqual(post["situacao"], "rascunho")
+
+    def test_altera_so_o_que_recebe(self):
+        id_ = self.banco.criar("Texto")["id"]
+        self.banco.alterar(id_, {"comentario": "Link"})
+        post = self.banco.obter(id_)
+        self.assertEqual((post["texto"], post["comentario"]), ("Texto", "Link"))
+
+    def test_guarda_entre_execucoes(self):
+        self.banco.criar("Fica 🤔\nna segunda linha")
+        self.assertEqual(
+            Banco(self.arquivo).listar()[0]["texto"], "Fica 🤔\nna segunda linha"
+        )
+
+    def test_recusa_dados_invalidos(self):
+        id_ = self.banco.criar()["id"]
+        for dados in (
+            {"texto": "a" * 3001},
+            {"texto": None},
+            {"agendado_para": "amanhã"},
+            {"agendado_para": 5},
+            {"agendado_para": "2030-01-02T09:00+03:00"},
+            {"publicado": "sim"},
+            {"id": 9},
+            {"visualizacoes": -1},
+            {"reacoes": 1.5},
+            {"total_comentarios": True},
+        ):
+            with self.subTest(dados=str(dados)[:40]), self.assertRaises(ValueError):
+                self.banco.alterar(id_, dados)
+
+    def test_atualiza_banco_da_primeira_versao(self):
+        antigo = self.arquivo.with_name("antigo.db")
+        with closing(sqlite3.connect(antigo)) as conexao, conexao:
+            conexao.executescript(
+                """
+                CREATE TABLE posts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    texto TEXT NOT NULL DEFAULT '', comentario TEXT NOT NULL DEFAULT '',
+                    agendado_para TEXT, publicado_em TEXT, midia_arquivo TEXT,
+                    midia_nome TEXT, midia_tipo TEXT, alterado_em TEXT NOT NULL
+                );
+                INSERT INTO posts (texto, alterado_em) VALUES ('Antigo', '2026-01-01');
+                """
+            )
+        for _ in range(2):
+            banco = Banco(antigo)
+        post = banco.alterar(1, {"visualizacoes": 10})
+        self.assertEqual((post["texto"], post["visualizacoes"]), ("Antigo", 10))
+
+    def test_ideia_vira_rascunho(self):
+        ideia = self.banco.criar_ideia("  Falar de testes ")
+        post = self.banco.escrever_ideia(ideia["id"])
+        self.assertEqual((post["texto"], post["situacao"]), ("Falar de testes", "rascunho"))
+        self.assertEqual(self.banco.ideias(), [])
+        with self.assertRaises(NaoEncontrado):
+            self.banco.escrever_ideia(ideia["id"])
+        self.assertEqual(len(self.banco.listar()), 1)
+        for invalida in ("  ", None, "a" * 281):
+            with self.assertRaises(ValueError):
+                self.banco.criar_ideia(invalida)
+
+    def test_duplicar_nao_leva_data_nem_resultado(self):
+        id_ = self.banco.criar("Texto")["id"]
+        self.banco.alterar(
+            id_, {"comentario": "Link", "publicado": True, "visualizacoes": 5}
+        )
+        copia = self.banco.duplicar(id_)
+        self.assertEqual((copia["texto"], copia["comentario"]), ("Texto", "Link"))
+        self.assertEqual(copia["situacao"], "rascunho")
+        self.assertIsNone(copia["visualizacoes"])
+
+    def test_post_inexistente(self):
+        with self.assertRaises(NaoEncontrado):
+            self.banco.alterar(99, {"texto": "x"})
+        with self.assertRaises(NaoEncontrado):
+            self.banco.excluir(99)
+
+
+class TestServidor(unittest.TestCase):
+    def setUp(self):
+        pasta = tempfile.TemporaryDirectory()
+        self.addCleanup(pasta.cleanup)
+        self.servidor = Servidor(0, Path(pasta.name))
+        threading.Thread(
+            target=self.servidor.serve_forever, args=(0.01,), daemon=True
+        ).start()
+        self.addCleanup(self.servidor.server_close)
+        self.addCleanup(self.servidor.shutdown)
+
+    def pedir(self, metodo, caminho, corpo=None, **cabecalhos):
+        conexao = http.client.HTTPConnection("127.0.0.1", self.servidor.server_port)
+        self.addCleanup(conexao.close)
+        if isinstance(corpo, dict):
+            corpo = json.dumps(corpo)
+        nomes = {nome.replace("_", "-"): valor for nome, valor in cabecalhos.items()}
+        conexao.request(metodo, caminho, corpo, {"X-Gaveta": "1", **nomes})
+        resposta = conexao.getresponse()
+        dados = resposta.read()
+        if "json" in resposta.headers["Content-Type"]:
+            dados = json.loads(dados)
+        return resposta.status, dados
+
+    def test_ciclo_de_um_post(self):
+        codigo, post = self.pedir("POST", "/api/posts", {"texto": "Oi"})
+        self.assertEqual(codigo, 201)
+        caminho = f"/api/posts/{post['id']}"
+        codigo, post = self.pedir("PATCH", caminho, {"texto": "Olá"})
+        self.assertEqual((codigo, post["texto"]), (200, "Olá"))
+        self.assertEqual(len(self.pedir("GET", "/api/posts")[1]), 1)
+        self.assertEqual(self.pedir("DELETE", caminho)[0], 200)
+        self.assertEqual(self.pedir("GET", "/api/posts")[1], [])
+
+    def test_midia_e_trocada_e_apagada_do_disco(self):
+        id_ = self.pedir("POST", "/api/posts", {})[1]["id"]
+        caminho = f"/api/posts/{id_}/midia"
+        for conteudo in (b"um", b"dois"):
+            codigo, post = self.pedir(
+                "PUT", caminho, conteudo, Content_Type="image/png", X_Nome="f%C3%A9.png"
+            )
+            self.assertEqual((codigo, post["midia_nome"]), (200, "fé.png"))
+            self.assertEqual(self.pedir("GET", caminho), (200, conteudo))
+        self.assertEqual(len(list(self.servidor.midias.iterdir())), 1)
+        self.pedir("DELETE", f"/api/posts/{id_}")
+        self.assertEqual(list(self.servidor.midias.iterdir()), [])
+
+    def test_copia_tem_banco_e_midias(self):
+        id_ = self.pedir("POST", "/api/posts", {"texto": "Guardado"})[1]["id"]
+        self.pedir("PUT", f"/api/posts/{id_}/midia", b"foto", Content_Type="image/png")
+        codigo, dados = self.pedir("GET", "/api/copia")
+        self.assertEqual(codigo, 200)
+        with tempfile.TemporaryDirectory() as pasta:
+            zipfile.ZipFile(io.BytesIO(dados)).extractall(pasta)
+            post = Banco(Path(pasta) / "gaveta.db").listar()[0]
+            self.assertEqual(post["texto"], "Guardado")
+            midia = Path(pasta) / "midias" / post["midia_arquivo"]
+            self.assertEqual(midia.read_bytes(), b"foto")
+
+    def test_ideias_pela_api(self):
+        codigo, ideia = self.pedir("POST", "/api/ideias", {"texto": "Tema"})
+        self.assertEqual(codigo, 201)
+        self.assertEqual(self.pedir("GET", "/api/ideias")[1], [ideia])
+        caminho = f"/api/ideias/{ideia['id']}"
+        self.assertEqual(self.pedir("POST", f"{caminho}/escrever")[1]["texto"], "Tema")
+        self.assertEqual(self.pedir("DELETE", caminho)[0], 404)
+
+    def test_recusa_midia_que_executa_codigo(self):
+        id_ = self.pedir("POST", "/api/posts", {})[1]["id"]
+        for tipo in ("image/svg+xml", "text/html"):
+            codigo, _ = self.pedir(
+                "PUT", f"/api/posts/{id_}/midia", b"x", Content_Type=tipo
+            )
+            self.assertEqual(codigo, 400)
+
+    def test_recusa_outros_sites(self):
+        self.assertEqual(self.pedir("POST", "/api/posts", {}, X_Gaveta="")[0], 403)
+        self.assertEqual(self.pedir("GET", "/api/posts", Host="site.com")[0], 403)
+
+    def test_erros_tem_explicacao(self):
+        self.assertEqual(self.pedir("POST", "/api/posts", "{")[0], 400)
+        self.assertEqual(self.pedir("GET", "/../banco.py")[0], 404)
+        codigo, dados = self.pedir("PATCH", "/api/posts/7", {"texto": "x"})
+        self.assertEqual((codigo, dados["erro"]), (404, "o post 7 não existe"))
+
+    def test_perfil(self):
+        novo = {"nome": "Ana", "descricao": "Dev"}
+        self.assertEqual(self.pedir("PATCH", "/api/perfil", novo), (200, novo))
+        self.assertEqual(self.pedir("GET", "/api/perfil"), (200, novo))
+
+
+if __name__ == "__main__":
+    unittest.main()

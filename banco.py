@@ -1,0 +1,228 @@
+"""Guarda os posts em um arquivo SQLite."""
+
+import sqlite3
+from contextlib import closing
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+LIMITE_TEXTO = 3000
+LIMITE_COMENTARIO = 1250
+LIMITE_IDEIA = 280
+RESULTADOS = ("visualizacoes", "reacoes", "total_comentarios")
+CAMPOS = {"texto", "comentario", "agendado_para", "publicado", *RESULTADOS}
+
+ESQUEMA = """
+CREATE TABLE IF NOT EXISTS posts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    texto TEXT NOT NULL DEFAULT '',
+    comentario TEXT NOT NULL DEFAULT '',
+    agendado_para TEXT,
+    publicado_em TEXT,
+    midia_arquivo TEXT,
+    midia_nome TEXT,
+    midia_tipo TEXT,
+    alterado_em TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS perfil (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    nome TEXT NOT NULL,
+    descricao TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ideias (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    texto TEXT NOT NULL
+);
+INSERT OR IGNORE INTO perfil VALUES (1, '', '');
+"""
+
+
+class NaoEncontrado(LookupError):
+    """O post ou a ideia não existe."""
+
+
+def _agora() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def _texto(valor: Any, campo: str, limite: int) -> str:
+    if not isinstance(valor, str):
+        raise ValueError(f"{campo} deve ser um texto")
+    if len(valor) > limite:
+        raise ValueError(f"{campo} passa de {limite} caracteres")
+    return valor
+
+
+def _numero(valor: Any, campo: str) -> int | None:
+    if valor is None:
+        return None
+    if not isinstance(valor, int) or isinstance(valor, bool):
+        raise ValueError(f"{campo} deve ser um número inteiro")
+    if not 0 <= valor <= 1_000_000_000:
+        raise ValueError(f"{campo} está fora do limite")
+    return valor
+
+
+def _horario(valor: Any) -> str | None:
+    """Valida um horário local, como ``2026-12-24T09:00``."""
+    if valor is None:
+        return None
+    try:
+        horario = datetime.fromisoformat(valor)
+    except (TypeError, ValueError):
+        raise ValueError("data ou hora inválida") from None
+    if horario.tzinfo is not None:
+        raise ValueError("use o horário local, sem fuso")
+    return horario.isoformat(timespec="minutes")
+
+
+class Banco:
+    """Operações sobre os posts e o perfil."""
+
+    def __init__(self, arquivo: Path) -> None:
+        self.arquivo = arquivo
+        arquivo.parent.mkdir(parents=True, exist_ok=True)
+        with closing(self._abrir()) as conexao:
+            conexao.executescript(ESQUEMA)
+            # Bancos da primeira versão ainda não têm os resultados.
+            existentes = {c["name"] for c in conexao.execute("PRAGMA table_info(posts)")}
+            for coluna in RESULTADOS:
+                if coluna not in existentes:
+                    conexao.execute(f"ALTER TABLE posts ADD COLUMN {coluna} INTEGER")
+            conexao.commit()
+
+    def _abrir(self) -> sqlite3.Connection:
+        conexao = sqlite3.connect(self.arquivo)
+        conexao.row_factory = sqlite3.Row
+        return conexao
+
+    def _executar(self, sql: str, valores: tuple[Any, ...] = ()) -> sqlite3.Cursor:
+        with closing(self._abrir()) as conexao, conexao:
+            return conexao.execute(sql, valores)
+
+    @staticmethod
+    def _post(linha: sqlite3.Row) -> dict[str, Any]:
+        post = dict(linha)
+        if post["publicado_em"]:
+            post["situacao"] = "publicado"
+        elif post["agendado_para"]:
+            post["situacao"] = "agendado"
+        else:
+            post["situacao"] = "rascunho"
+        return post
+
+    def listar(self) -> list[dict[str, Any]]:
+        with closing(self._abrir()) as conexao:
+            linhas = conexao.execute("SELECT * FROM posts ORDER BY id DESC")
+            return [self._post(linha) for linha in linhas]
+
+    def obter(self, id_: int) -> dict[str, Any]:
+        with closing(self._abrir()) as conexao:
+            linha = conexao.execute(
+                "SELECT * FROM posts WHERE id = ?", (id_,)
+            ).fetchone()
+        if linha is None:
+            raise NaoEncontrado(f"o post {id_} não existe")
+        return self._post(linha)
+
+    def criar(self, texto: str = "") -> dict[str, Any]:
+        texto = _texto(texto, "o texto", LIMITE_TEXTO)
+        cursor = self._executar(
+            "INSERT INTO posts (texto, alterado_em) VALUES (?, ?)", (texto, _agora())
+        )
+        return self.obter(cursor.lastrowid)
+
+    def alterar(self, id_: int, dados: dict[str, Any]) -> dict[str, Any]:
+        """Altera só os campos recebidos."""
+        self.obter(id_)
+        desconhecidos = dados.keys() - CAMPOS
+        if desconhecidos:
+            raise ValueError(f"campo desconhecido: {', '.join(sorted(desconhecidos))}")
+        colunas: dict[str, Any] = {}
+        if "texto" in dados:
+            colunas["texto"] = _texto(dados["texto"], "o texto", LIMITE_TEXTO)
+        if "comentario" in dados:
+            colunas["comentario"] = _texto(
+                dados["comentario"], "o comentário", LIMITE_COMENTARIO
+            )
+        if "agendado_para" in dados:
+            colunas["agendado_para"] = _horario(dados["agendado_para"])
+        if "publicado" in dados:
+            if not isinstance(dados["publicado"], bool):
+                raise ValueError("publicado deve ser verdadeiro ou falso")
+            colunas["publicado_em"] = _agora() if dados["publicado"] else None
+        for campo in RESULTADOS:
+            if campo in dados:
+                colunas[campo] = _numero(dados[campo], campo)
+        return self._gravar(id_, colunas)
+
+    def duplicar(self, id_: int) -> dict[str, Any]:
+        """Cria um rascunho com o mesmo texto e o mesmo comentário."""
+        post = self.obter(id_)
+        novo = self.criar(post["texto"])
+        return self.alterar(novo["id"], {"comentario": post["comentario"]})
+
+    def definir_midia(
+        self, id_: int, arquivo: str | None, nome: str | None, tipo: str | None
+    ) -> dict[str, Any]:
+        colunas = {"midia_arquivo": arquivo, "midia_nome": nome, "midia_tipo": tipo}
+        return self._gravar(id_, colunas)
+
+    def _gravar(self, id_: int, colunas: dict[str, Any]) -> dict[str, Any]:
+        colunas["alterado_em"] = _agora()
+        # Os nomes vêm sempre do código acima, nunca de quem usa o sistema.
+        trechos = ", ".join(f"{coluna} = ?" for coluna in colunas)
+        self._executar(
+            f"UPDATE posts SET {trechos} WHERE id = ?", (*colunas.values(), id_)
+        )
+        return self.obter(id_)
+
+    def excluir(self, id_: int) -> None:
+        self.obter(id_)
+        self._executar("DELETE FROM posts WHERE id = ?", (id_,))
+
+    def ideias(self) -> list[dict[str, Any]]:
+        with closing(self._abrir()) as conexao:
+            linhas = conexao.execute("SELECT * FROM ideias ORDER BY id DESC")
+            return [dict(linha) for linha in linhas]
+
+    def criar_ideia(self, texto: Any) -> dict[str, Any]:
+        texto = _texto(texto, "a ideia", LIMITE_IDEIA).strip()
+        if not texto:
+            raise ValueError("a ideia está vazia")
+        cursor = self._executar("INSERT INTO ideias (texto) VALUES (?)", (texto,))
+        return {"id": cursor.lastrowid, "texto": texto}
+
+    def excluir_ideia(self, id_: int) -> None:
+        if not self._executar("DELETE FROM ideias WHERE id = ?", (id_,)).rowcount:
+            raise NaoEncontrado(f"a ideia {id_} não existe")
+
+    def escrever_ideia(self, id_: int) -> dict[str, Any]:
+        """Transforma a ideia em rascunho, sem risco de perder uma das duas."""
+        with closing(self._abrir()) as conexao, conexao:
+            novo = conexao.execute(
+                "INSERT INTO posts (texto, alterado_em)"
+                " SELECT texto, ? FROM ideias WHERE id = ?",
+                (_agora(), id_),
+            )
+            if not novo.rowcount:
+                raise NaoEncontrado(f"a ideia {id_} não existe")
+            conexao.execute("DELETE FROM ideias WHERE id = ?", (id_,))
+        return self.obter(novo.lastrowid)
+
+    def copiar_para(self, destino: Path) -> None:
+        """Copia o banco inteiro, mesmo com o sistema em uso."""
+        with closing(self._abrir()) as origem, closing(sqlite3.connect(destino)) as copia:
+            origem.backup(copia)
+
+    def perfil(self) -> dict[str, str]:
+        with closing(self._abrir()) as conexao:
+            return dict(
+                conexao.execute("SELECT nome, descricao FROM perfil").fetchone()
+            )
+
+    def alterar_perfil(self, dados: dict[str, Any]) -> dict[str, str]:
+        nome = _texto(dados.get("nome", ""), "o nome", 100)
+        descricao = _texto(dados.get("descricao", ""), "a descrição", 220)
+        self._executar("UPDATE perfil SET nome = ?, descricao = ?", (nome, descricao))
+        return self.perfil()

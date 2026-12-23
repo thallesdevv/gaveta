@@ -1,0 +1,284 @@
+"""Gaveta: escreva, organize e agende seus posts do LinkedIn.
+
+    python app.py
+
+Abre em http://127.0.0.1:8765, só neste computador.
+"""
+
+import argparse
+import json
+import re
+import shutil
+import sys
+import tempfile
+import threading
+import uuid
+import webbrowser
+import zipfile
+from datetime import date
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import unquote, urlsplit
+
+from banco import Banco, NaoEncontrado
+
+RAIZ = Path(__file__).parent
+PAGINA = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/estilo.css": ("estilo.css", "text/css; charset=utf-8"),
+    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+}
+# Só formatos que o navegador mostra sem executar nada.
+MIDIAS = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/gif": ".gif",
+    "image/webp": ".webp",
+    "video/mp4": ".mp4",
+}
+LIMITE_JSON = 100_000
+LIMITE_MIDIA = 200 * 1024 * 1024
+
+
+class Erro(Exception):
+    """Erro com o código HTTP que deve ser devolvido."""
+
+    def __init__(self, codigo: HTTPStatus, mensagem: str) -> None:
+        super().__init__(mensagem)
+        self.codigo = codigo
+
+
+class Servidor(ThreadingHTTPServer):
+    """Servidor local com o banco e a pasta de mídias."""
+
+    daemon_threads = True
+    # No Windows, evita que duas cópias dividam a mesma porta.
+    allow_reuse_address = sys.platform != "win32"
+
+    def __init__(self, porta: int, dados: Path) -> None:
+        super().__init__(("127.0.0.1", porta), Pedido)
+        self.banco = Banco(dados / "gaveta.db")
+        self.midias = dados / "midias"
+        self.midias.mkdir(exist_ok=True)
+
+
+class Pedido(BaseHTTPRequestHandler):
+    """Responde à página e à API."""
+
+    server: Servidor
+
+    def do_GET(self) -> None:
+        self._atender()
+
+    do_POST = do_PATCH = do_PUT = do_DELETE = do_GET
+
+    def log_message(self, *_: Any) -> None:
+        """Não enche o terminal com um registro por pedido."""
+
+    def _atender(self) -> None:
+        try:
+            self._conferir_origem()
+            self._rotear(urlsplit(self.path).path)
+        except Erro as erro:
+            self._json({"erro": str(erro)}, erro.codigo)
+        except NaoEncontrado as erro:
+            self._json({"erro": str(erro)}, HTTPStatus.NOT_FOUND)
+        except ValueError as erro:
+            self._json({"erro": str(erro)}, HTTPStatus.BAD_REQUEST)
+
+    def _conferir_origem(self) -> None:
+        """Impede que outros sites leiam ou alterem os posts."""
+        porta = self.server.server_port
+        if self.headers.get("Host") not in (f"127.0.0.1:{porta}", f"localhost:{porta}"):
+            raise Erro(HTTPStatus.FORBIDDEN, "endereço não permitido")
+        # Um site de fora não consegue mandar este cabeçalho sem autorização.
+        if self.command != "GET" and self.headers.get("X-Gaveta") != "1":
+            raise Erro(HTTPStatus.FORBIDDEN, "origem não permitida")
+
+    def _rotear(self, caminho: str) -> None:
+        banco, metodo = self.server.banco, self.command
+        if metodo == "GET" and caminho in PAGINA:
+            arquivo, tipo = PAGINA[caminho]
+            return self._enviar((RAIZ / "pagina" / arquivo).read_bytes(), tipo)
+        if caminho == "/api/posts":
+            if metodo == "GET":
+                return self._json(banco.listar())
+            if metodo == "POST":
+                post = banco.criar(self._ler_json().get("texto", ""))
+                return self._json(post, HTTPStatus.CREATED)
+        if caminho == "/api/perfil":
+            if metodo == "GET":
+                return self._json(banco.perfil())
+            if metodo == "PATCH":
+                return self._json(banco.alterar_perfil(self._ler_json()))
+        if caminho == "/api/copia" and metodo == "GET":
+            return self._enviar_copia()
+        if caminho == "/api/ideias":
+            if metodo == "GET":
+                return self._json(banco.ideias())
+            if metodo == "POST":
+                ideia = banco.criar_ideia(self._ler_json().get("texto"))
+                return self._json(ideia, HTTPStatus.CREATED)
+        if achado := re.fullmatch(r"/api/ideias/(\d{1,15})", caminho):
+            if metodo == "DELETE":
+                banco.excluir_ideia(int(achado[1]))
+                return self._json({})
+        if achado := re.fullmatch(r"/api/ideias/(\d{1,15})/escrever", caminho):
+            if metodo == "POST":
+                post = banco.escrever_ideia(int(achado[1]))
+                return self._json(post, HTTPStatus.CREATED)
+        if achado := re.fullmatch(r"/api/posts/(\d{1,15})/duplicar", caminho):
+            if metodo == "POST":
+                post = banco.duplicar(int(achado[1]))
+                return self._json(post, HTTPStatus.CREATED)
+        if achado := re.fullmatch(r"/api/posts/(\d{1,15})", caminho):
+            id_ = int(achado[1])
+            if metodo == "PATCH":
+                return self._json(banco.alterar(id_, self._ler_json()))
+            if metodo == "DELETE":
+                post = banco.obter(id_)
+                banco.excluir(id_)
+                self._apagar_midia(post)
+                return self._json({})
+        if achado := re.fullmatch(r"/api/posts/(\d{1,15})/midia", caminho):
+            id_ = int(achado[1])
+            if metodo == "GET":
+                return self._enviar_midia(id_)
+            if metodo == "PUT":
+                return self._receber_midia(id_)
+            if metodo == "DELETE":
+                post = banco.obter(id_)
+                novo = banco.definir_midia(id_, None, None, None)
+                self._apagar_midia(post)
+                return self._json(novo)
+        raise Erro(HTTPStatus.NOT_FOUND, "não encontrado")
+
+    def _tamanho(self, limite: int) -> int:
+        try:
+            tamanho = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            raise Erro(HTTPStatus.LENGTH_REQUIRED, "falta o tamanho") from None
+        if not 0 <= tamanho <= limite:
+            self.close_connection = True
+            raise Erro(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "arquivo grande demais")
+        return tamanho
+
+    def _ler_json(self) -> dict[str, Any]:
+        try:
+            dados = json.loads(self.rfile.read(self._tamanho(LIMITE_JSON)))
+        except ValueError:
+            raise ValueError("JSON inválido") from None
+        if not isinstance(dados, dict):
+            raise ValueError("esperava um objeto JSON")
+        return dados
+
+    def _receber_midia(self, id_: int) -> None:
+        anterior = self.server.banco.obter(id_)
+        tipo = self.headers.get("Content-Type", "")
+        if tipo not in MIDIAS:
+            raise ValueError("use uma imagem (PNG, JPG, GIF, WebP) ou um vídeo MP4")
+        falta = self._tamanho(LIMITE_MIDIA)
+        nome = unquote(self.headers.get("X-Nome", "")).strip()[:200] or "arquivo"
+        destino = self.server.midias / f"{uuid.uuid4().hex}{MIDIAS[tipo]}"
+        try:
+            with destino.open("wb") as arquivo:
+                while falta:
+                    parte = self.rfile.read(min(falta, 1 << 20))
+                    if not parte:
+                        raise ValueError("o envio foi interrompido")
+                    arquivo.write(parte)
+                    falta -= len(parte)
+            post = self.server.banco.definir_midia(id_, destino.name, nome, tipo)
+        except BaseException:
+            destino.unlink(missing_ok=True)
+            raise
+        self._apagar_midia(anterior)
+        self._json(post)
+
+    def _enviar_midia(self, id_: int) -> None:
+        post = self.server.banco.obter(id_)
+        arquivo = self.server.midias / (post["midia_arquivo"] or "")
+        if not post["midia_arquivo"] or not arquivo.is_file():
+            raise Erro(HTTPStatus.NOT_FOUND, "este post não tem mídia")
+        self._enviar(arquivo.read_bytes(), post["midia_tipo"])
+
+    def _enviar_copia(self) -> None:
+        """Manda um ZIP com o banco e as mídias."""
+        with tempfile.TemporaryDirectory() as pasta:
+            banco, pacote = Path(pasta) / "gaveta.db", Path(pasta) / "copia.zip"
+            self.server.banco.copiar_para(banco)
+            with zipfile.ZipFile(pacote, "w") as zip_:
+                zip_.write(banco, "gaveta.db", zipfile.ZIP_DEFLATED)
+                for post in self.server.banco.listar():
+                    midia = self.server.midias / (post["midia_arquivo"] or "")
+                    if midia.is_file():
+                        zip_.write(midia, f"midias/{midia.name}")
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Length", str(pacote.stat().st_size))
+            nome = f"gaveta-{date.today()}.zip"
+            self.send_header("Content-Disposition", f'attachment; filename="{nome}"')
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            with pacote.open("rb") as arquivo:
+                try:
+                    shutil.copyfileobj(arquivo, self.wfile)
+                except ConnectionError:
+                    pass  # A pessoa cancelou o download.
+
+    def _apagar_midia(self, post: dict[str, Any]) -> None:
+        if post["midia_arquivo"]:
+            try:
+                (self.server.midias / post["midia_arquivo"]).unlink(missing_ok=True)
+            except PermissionError:
+                pass  # Ainda aberto em outra janela: sobra só o arquivo.
+
+    def _json(self, dados: Any, codigo: HTTPStatus = HTTPStatus.OK) -> None:
+        corpo = json.dumps(dados, ensure_ascii=False).encode()
+        self._enviar(corpo, "application/json; charset=utf-8", codigo)
+
+    def _enviar(
+        self, corpo: bytes, tipo: str, codigo: HTTPStatus = HTTPStatus.OK
+    ) -> None:
+        self.send_response(codigo)
+        self.send_header("Content-Type", tipo)
+        self.send_header("Content-Length", str(len(corpo)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'",
+        )
+        self.end_headers()
+        try:
+            self.wfile.write(corpo)
+        except ConnectionError:
+            pass  # A pessoa fechou a página antes do fim.
+
+
+def main() -> None:
+    leitor = argparse.ArgumentParser(description="Gaveta: seus posts do LinkedIn")
+    leitor.add_argument("--porta", type=int, default=8765)
+    leitor.add_argument("--dados", type=Path, default=RAIZ / "dados")
+    leitor.add_argument("--sem-navegador", action="store_true")
+    opcoes = leitor.parse_args()
+    endereco = f"http://127.0.0.1:{opcoes.porta}"
+    try:
+        servidor = Servidor(opcoes.porta, opcoes.dados)
+    except OSError:
+        sys.exit(f"A porta {opcoes.porta} está ocupada. O Gaveta já está aberto? {endereco}")
+    print(f"Gaveta aberto em {endereco}\nPara fechar, aperte Ctrl+C.", flush=True)
+    if not opcoes.sem_navegador:
+        threading.Timer(0.3, webbrowser.open, (endereco,)).start()
+    try:
+        servidor.serve_forever()
+    except KeyboardInterrupt:
+        print("Até logo!")
+    finally:
+        servidor.server_close()
+
+
+if __name__ == "__main__":
+    main()
