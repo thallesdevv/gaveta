@@ -1,7 +1,7 @@
 # Gaveta
 
-Um lugar para escrever, organizar e agendar seus posts do LinkedIn. Roda só no
-seu computador, em Python puro, sem instalar nada além do Python.
+Um lugar para escrever, organizar e planejar seus posts do LinkedIn, com editor
+de vídeo. No computador, roda em Python puro, sem instalar mais nada.
 
 **Use agora:** https://gaveta-lovat.vercel.app
 
@@ -21,6 +21,23 @@ seu computador, em Python puro, sem instalar nada além do Python.
 - **Comparar:** você anota visualizações, reações e comentários, e a tela de
   resultados mostra o que funcionou melhor.
 - **Reaproveitar:** duplica um post que deu certo.
+
+## Editor de vídeo
+
+<img src="editor.jpg" width="640" alt="Editor de vídeo com prévia, linha do tempo, textos e legendas, em dados de exemplo">
+
+- **Gravar** a tela ou a câmera, ou abrir vídeos e imagens.
+- **Cortar, dividir, juntar** e trocar a ordem na linha do tempo.
+- **Textos e legendas**, com estilos e entradas. As legendas podem vir de um
+  texto colado ou de um arquivo `.srt`.
+- **Formatos** vertical, quadrado, celular e deitado, com fundo desfocado ou liso.
+- **Velocidade, zoom, volume e música.** A voz mantém o tom em qualquer velocidade.
+- **Desfazer** até 100 passos, com salvamento automático.
+- **Gerar um MP4** e colocar direto no post.
+
+Tudo acontece no navegador, com WebCodecs, sem enviar o vídeo para nenhum
+servidor e sem bibliotecas. Gerar o vídeo foi testado no Edge. Outros navegadores
+podem deixar editar, mas não gerar, e a página avisa quando isso acontece.
 
 ## Versão online
 
@@ -47,6 +64,9 @@ Requer Python 3.10 ou mais recente. A página abre em http://127.0.0.1:8765.
 - O Gaveta **não publica sozinho**. O LinkedIn só permite isso a aplicativos
   autorizados, então o envio final é seu.
 - O lembrete só aparece com o Gaveta aberto no navegador.
+- As legendas não são automáticas: você cola o texto e ajusta o tempo.
+- Os vídeos em edição ficam só no navegador e não entram na cópia. O vídeo pronto,
+  depois de colocado no post, entra.
 
 ## Onde ficam os dados
 
@@ -64,6 +84,8 @@ e do computador para o site.
 | [app.py](app.py) | Servidor local e API |
 | [banco.py](banco.py) | Posts em SQLite |
 | [pagina/](pagina) | A tela, sem frameworks |
+| [pagina/filme.js](pagina/filme.js) | Leitura, desenho e geração dos vídeos |
+| [pagina/estudio.js](pagina/estudio.js) | Tela do editor de vídeo |
 | [vercel.json](vercel.json) | Publicação da versão online |
 | [testes/](testes) | Testes do banco e da API |
 

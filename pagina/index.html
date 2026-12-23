@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gaveta</title>
-<meta name="description" content="Guarde ideias, escreva e planeje seus posts do LinkedIn. Grátis e sem cadastro.">
+<meta name="description" content="Escreva e planeje seus posts do LinkedIn e edite os vídeos no mesmo lugar. Grátis e sem cadastro.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Gaveta">
 <meta property="og:title" content="Gaveta: guarde e planeje seus posts do LinkedIn">
-<meta property="og:description" content="Anote ideias, veja a prévia e planeje o mês. Grátis, sem cadastro, e os posts ficam só no seu navegador.">
+<meta property="og:description" content="Anote ideias, edite vídeos com texto e legenda e planeje o mês. Grátis, sem cadastro, e os posts ficam só no seu navegador.">
 <meta property="og:url" content="https://gaveta-lovat.vercel.app/">
 <meta property="og:image" content="https://gaveta-lovat.vercel.app/miniatura.png">
 <meta property="og:image:width" content="1200">
@@ -17,12 +17,14 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='4' fill='%23114b3f'/><path d='M3 5h10M3 11h10M6.500 8h3' stroke='%23f2b631' stroke-width='1.800' stroke-linecap='round'/></svg>">
 <link rel="stylesheet" href="/estilo.css">
+<link rel="stylesheet" href="/estudio.css">
 </head>
 <body>
 <aside>
   <header>
     <h1>Gaveta</h1>
     <button class="forte" id="novo">Novo post</button>
+    <button id="menu" aria-expanded="false">Menu</button>
   </header>
   <form id="form-ideia">
     <input id="ideia" maxlength="280" autocomplete="off" aria-label="Anotar uma ideia" placeholder="Anote uma ideia e aperte Enter">
@@ -35,6 +37,7 @@
   </nav>
   <ul id="lista"></ul>
   <nav id="atalhos" aria-label="Outras telas">
+    <button id="abrir-videos">Vídeos</button>
     <button id="abrir-calendario">Calendário</button>
     <button id="abrir-resultados">Resultados</button>
     <a href="/api/copia" download>Baixar cópia de tudo</a>
@@ -71,6 +74,7 @@
         <span id="contagem"></span>
         <span id="midia-nome"></span>
         <button class="discreto" id="tirar-midia" hidden>Tirar</button>
+        <button class="discreto" id="editar-video">Criar vídeo</button>
         <button class="discreto" id="por-midia">Adicionar imagem ou vídeo</button>
         <input type="file" id="arquivo" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4" hidden>
       </div>
@@ -100,6 +104,14 @@
       </article>
       <p class="nota">A prévia é aproximada. O corte do texto muda um pouco entre celular e computador.</p>
     </div>
+  </section>
+
+  <section id="videos" hidden>
+    <h2>Vídeos</h2>
+    <p>Corte, junte, coloque textos e legendas, e use o vídeo pronto no post. A edição fica só neste navegador e não entra na cópia de tudo.</p>
+    <button class="forte" id="novo-video">Novo vídeo</button>
+    <p id="sem-videos">Nenhum vídeo ainda.</p>
+    <ul id="lista-videos"></ul>
   </section>
 
   <section id="calendario" hidden>
@@ -147,6 +159,122 @@
     <label>Título profissional <input id="perfil-descricao" maxlength="220" autocomplete="off"></label>
     <div class="acoes"><button class="forte">Salvar</button></div>
   </form>
+</dialog>
+<section id="estudio" aria-label="Editor de vídeo" hidden>
+  <div id="estudio-topo">
+    <button class="icone" id="estudio-voltar" aria-label="Voltar" title="Voltar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <input id="projeto-nome" maxlength="80" autocomplete="off" aria-label="Nome do vídeo">
+    <span id="estudio-salvo" role="status"></span>
+    <button class="icone" id="desfazer" aria-label="Desfazer" title="Desfazer (Ctrl+Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5L4 9l4 4M4 9h10a5 5 0 0 1 0 10h-4"/></svg></button>
+    <button class="icone" id="refazer" aria-label="Refazer" title="Refazer (Ctrl+Y)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5l4 4-4 4M20 9H10a5 5 0 0 0 0 10h4"/></svg></button>
+    <button id="ajuda">Atalhos</button>
+    <button class="forte" id="gerar">Gerar vídeo</button>
+  </div>
+  <nav id="estudio-mais" aria-label="Adicionar ao vídeo">
+    <h2>Mídia</h2>
+    <button id="mais-midia"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.500"/><path d="M10 9.500v5l4.500-2.500z"/></svg>Vídeo ou imagem</button>
+    <button id="mais-tela"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Gravar a tela</button>
+    <button id="mais-camera"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="12" height="10" rx="2"/><path d="M15 11l6-3v8l-6-3z"/></svg>Gravar a câmera</button>
+    <button id="mais-cartela"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.500"/><path d="M8 12h8"/></svg>Cartela final</button>
+    <h2>Texto</h2>
+    <button id="mais-titulo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h14M12 6v13M9 19h6"/></svg>Título</button>
+    <button id="mais-frase"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h9"/></svg>Frase</button>
+    <button id="mais-destaque"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="3"/><path d="M7 12h10"/></svg>Destaque</button>
+    <button id="mais-legendas"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.500"/><path d="M7 15h5M15 15h2"/></svg>Legendas</button>
+    <h2>Som</h2>
+    <button id="mais-musica"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="16.500" cy="16" r="2.500"/></svg>Música</button>
+    <input type="file" id="escolher-midia" accept="video/*,image/*" multiple hidden>
+    <input type="file" id="escolher-musica" accept="audio/*" hidden>
+  </nav>
+  <div id="cena">
+    <p id="estudio-aviso" role="alert" hidden></p>
+    <canvas id="palco" aria-label="Prévia do vídeo"></canvas>
+    <div id="alca" hidden><i id="puxador"></i></div>
+    <i id="guia-x" hidden></i><i id="guia-y" hidden></i>
+    <div id="convite">
+      <h2>Comece pelo vídeo</h2>
+      <p>Escolha ou arraste um vídeo ou uma imagem, ou grave agora. Nada é enviado para a internet.</p>
+      <div>
+        <button class="forte" id="convite-midia">Escolher arquivo</button>
+        <button id="convite-tela">Gravar a tela</button>
+        <button id="convite-camera">Gravar a câmera</button>
+      </div>
+    </div>
+  </div>
+  <div id="painel"></div>
+  <div id="controles">
+    <button class="icone" id="tocar" aria-label="Tocar (espaço)"><svg class="toca" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><svg class="pausa" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button>
+    <span id="relogio"><span id="agora">0:00,0</span> <span>/ <span id="total">0:00,0</span></span></span>
+    <button class="texto" id="dividir" title="Dividir na agulha (S)" aria-label="Dividir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M8 8L4 12l4 4M16 8l4 4-4 4"/></svg><span>Dividir</span></button>
+    <button class="texto" id="duplicar-item" title="Duplicar (Ctrl+D)" aria-label="Duplicar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg><span>Duplicar</span></button>
+    <button class="texto" id="excluir-item" title="Excluir (Delete)" aria-label="Excluir"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg><span>Excluir</span></button>
+    <button class="icone" id="zoom-menos" aria-label="Afastar a linha do tempo" title="Afastar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12"/></svg></button>
+    <button class="icone" id="zoom-mais" aria-label="Aproximar a linha do tempo" title="Aproximar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h12M12 6v12"/></svg></button>
+    <button class="icone" id="zoom-tudo" aria-label="Ver o vídeo inteiro na linha do tempo" title="Ver tudo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6v12M20 6v12M8 12h8M10 9.500L7.500 12l2.500 2.500M14 9.500l2.500 2.500-2.500 2.500"/></svg></button>
+  </div>
+  <div id="trilhas">
+    <div id="conteudo">
+      <div id="regua"></div>
+      <div id="trilha-textos"></div>
+      <div id="trilha-trechos"></div>
+      <div id="trilha-musica" hidden></div>
+      <i id="encaixe" hidden></i>
+      <i id="agulha"></i>
+    </div>
+  </div>
+  <div id="gravando" hidden>
+    <video id="gravando-video" autoplay muted playsinline></video>
+    <strong id="gravando-tempo">0:00</strong>
+    <p>Gravando. Quando terminar, volte aqui e pare.</p>
+    <button class="forte" id="parar-gravacao">Parar e usar</button>
+  </div>
+</section>
+
+<dialog id="janela-gerar" aria-labelledby="gerar-titulo">
+  <h2 id="gerar-titulo"></h2>
+  <div id="gerando">
+    <progress id="gerar-progresso" max="1" value="0" aria-label="Progresso"></progress>
+    <p id="gerar-falta"></p>
+    <p>Deixe esta aba aberta até terminar.</p>
+    <div class="acoes"><button id="cancelar-geracao">Cancelar</button></div>
+  </div>
+  <div id="gerado" hidden>
+    <video id="gerado-video" controls playsinline></video>
+    <p id="gerado-dados"></p>
+    <div class="acoes">
+      <button class="forte" id="usar-video">Usar no post</button>
+      <button id="baixar-video">Baixar MP4</button>
+      <button class="discreto" id="baixar-capa" title="Pause no quadro que você quer">Salvar quadro como imagem</button>
+      <button class="discreto" id="fechar-gerado">Continuar editando</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="janela-legendas" aria-labelledby="legendas-titulo">
+  <h2 id="legendas-titulo">Legendas</h2>
+  <p>Cole o que é falado no vídeo. O Gaveta divide em frases curtas, e você ajusta o tempo de cada uma na linha do tempo.</p>
+  <textarea id="legendas-texto" aria-label="Texto das legendas" placeholder="Oi, hoje eu vou mostrar como organizo meus posts."></textarea>
+  <p id="legendas-aviso" role="status"></p>
+  <div class="acoes">
+    <button class="forte" id="legendas-por">Criar legendas</button>
+    <button id="legendas-arquivo">Abrir arquivo .srt</button>
+    <button class="discreto" id="legendas-fechar">Fechar</button>
+  </div>
+  <input type="file" id="escolher-srt" accept=".srt,.vtt" hidden>
+</dialog>
+
+<dialog id="janela-ajuda" aria-labelledby="ajuda-titulo">
+  <h2 id="ajuda-titulo">Atalhos do teclado</h2>
+  <dl>
+    <dt>Espaço</dt><dd>Tocar e pausar</dd>
+    <dt>S</dt><dd>Dividir na agulha</dd>
+    <dt>Delete</dt><dd>Excluir o que está escolhido</dd>
+    <dt>Ctrl+D</dt><dd>Duplicar</dd>
+    <dt>Ctrl+Z, Ctrl+Y</dt><dd>Desfazer e refazer</dd>
+    <dt>← e →</dt><dd>Andar um quadro. Com Shift, um segundo</dd>
+    <dt>Ctrl+rolagem</dt><dd>Aproximar a linha do tempo</dd>
+  </dl>
+  <div class="acoes"><button class="forte" id="ajuda-fechar">Entendi</button></div>
 </dialog>
 <script src="/app.js"></script>
 </body>

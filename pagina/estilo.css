@@ -39,6 +39,7 @@ aside { display: flex; flex-direction: column; position: sticky; top: 0; height:
 aside header { display: flex; align-items: center; justify-content: space-between; }
 h1 { font: 700 1.6rem/1 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -.02em; }
 #novo { background: var(--sol); border-color: var(--sol); color: var(--texto); }
+#menu { display: none; border-color: #3f7566; background: none; }
 #form-ideia { margin-top: 20px; }
 #ideia { width: 100%; padding: 10px 12px; border-color: #3f7566; background: #0b382f; color: #fff; }
 #ideia::placeholder { color: #b5d0c6; opacity: 1; }
@@ -141,13 +142,17 @@ article > * { margin-left: 16px; margin-right: 16px; }
 .nota { margin-top: 8px; color: var(--suave); font-size: .85rem; }
 
 /* Começo */
-#vazio { max-width: 620px; margin-top: 6vh; }
+#vazio { max-width: 760px; margin-top: 6vh; }
 #vazio h2 { font: 700 2.1rem/1.15 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -.02em; }
 #vazio p { margin: 10px 0 22px; color: var(--suave); }
-#modelos { display: grid; gap: 8px; }
+#modelos { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 #modelos button { padding: 14px 16px; text-align: left; }
 #modelos strong, #modelos span { display: block; }
 #modelos span { color: var(--suave); }
+#modelos .com-video { grid-column: 1 / -1; padding: 20px; border-color: #08291f; background: #08291f; color: #fff; }
+#modelos .com-video:hover { background: var(--verde); }
+#modelos .com-video strong { color: var(--sol); font-size: 1.25rem; }
+#modelos .com-video span { color: #cfe3db; }
 
 /* Janelas */
 dialog { width: min(460px, calc(100vw - 32px)); padding: 24px; border: 0; border-radius: 14px; color: inherit; }
@@ -166,7 +171,11 @@ dialog li p { margin-bottom: 8px; }
 }
 @media (max-width: 700px) {
   body { display: block; }
-  aside { position: static; height: auto; }
+  aside { position: static; height: auto; padding: 14px 16px; }
+  #menu { display: block; }
+  #novo { margin-left: auto; margin-right: 8px; }
+  aside:not(.aberto) > :not(header) { display: none !important; }
+  #modelos { grid-template-columns: 1fr; }
   #lista { max-height: 210px; }
   #abas { grid-template-columns: 1fr 1fr; }
   #calendario h2 { font-size: 1.35rem; }

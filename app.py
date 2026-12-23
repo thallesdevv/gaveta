@@ -29,6 +29,9 @@ PAGINA = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/estilo.css": ("estilo.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/filme.js": ("filme.js", "text/javascript; charset=utf-8"),
+    "/estudio.js": ("estudio.js", "text/javascript; charset=utf-8"),
+    "/estudio.css": ("estudio.css", "text/css; charset=utf-8"),
 }
 # Só formatos que o navegador mostra sem executar nada.
 MIDIAS = {
@@ -296,7 +299,8 @@ class Pedido(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'",
+            "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; "
+            "frame-ancestors 'none'",
         )
         self.end_headers()
         try:

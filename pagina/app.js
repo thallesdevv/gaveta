@@ -16,7 +16,7 @@ const MODELOS = [
     "[O erro que muita gente comete]\n\nEu também fazia isso, até [o que mudou].\n\nAgora faço assim:\n\n[A dica, com um exemplo]\n\nVocê faz de outro jeito?"],
 ];
 
-const TELAS = ["vazio", "editor", "calendario", "resultados"];
+const TELAS = ["vazio", "editor", "videos", "calendario", "resultados"];
 
 let posts = [], ideias = [], mes = new Date(), perfil = {}, atual = null, aba = "rascunho", aberta = false;
 let enderecoMidia = "", pendente = {}, espera = 0, fila = Promise.resolve();
@@ -187,14 +187,17 @@ function mostrarIdeias() {
 
 function mostrarTela(nome) {
   for (const tela of TELAS) $(tela).hidden = tela !== nome;
-  for (const tela of ["calendario", "resultados"]) $(`abrir-${tela}`).ariaCurrent = tela === nome ? "page" : null;
+  fecharMenu();
+  for (const tela of ["videos", "calendario", "resultados"]) $(`abrir-${tela}`).ariaCurrent = tela === nome ? "page" : null;
 }
 
 async function irPara(nome) {
   await salvar();
   atual = null;
   mostrarTela(nome);
-  if (nome === "calendario") mostrarCalendario(); else mostrarResultados();
+  if (nome === "calendario") mostrarCalendario();
+  if (nome === "resultados") mostrarResultados();
+  if (nome === "videos") await (await estudio()).mostrarVideos();
   mostrarLista();
   lembrar();
 }
@@ -324,7 +327,8 @@ function mostrarSituacao(post) {
 function mostrarMidia(post) {
   $("midia-nome").textContent = post.midia_nome ?? "";
   $("tirar-midia").hidden = !post.midia_nome;
-  $("por-midia").textContent = post.midia_nome ? "Trocar arquivo" : "Adicionar imagem ou vídeo";
+  $("por-midia").textContent = post.midia_nome ? "Trocar" : "Adicionar imagem ou vídeo";
+  $("editar-video").textContent = post.midia_tipo?.startsWith("video/") ? "Editar vídeo" : "Criar vídeo";
   $("previa-midia").replaceChildren();
   if (!post.midia_nome) return;
   const video = post.midia_tipo.startsWith("video/"), midia = document.createElement(video ? "video" : "img");
@@ -420,6 +424,12 @@ for (const [nome, descricao, texto] of MODELOS) {
   $("modelos").append(botao);
 }
 
+const comVideo = botao("", async () => (await estudio()).criarProjeto(), "com-video"), nomeVideo = document.createElement("strong"), linhaVideo = document.createElement("span");
+nomeVideo.textContent = "Criar um vídeo";
+linhaVideo.textContent = "Grave a tela ou use um arquivo, corte, coloque textos e legendas, e leve pronto para o post.";
+comVideo.append(nomeVideo, linhaVideo);
+$("modelos").append(comVideo);
+
 $("novo").onclick = tentar(async () => { await abrir(null); lembrar(); });
 for (const botao of $("abas").children) botao.onclick = () => { aba = botao.dataset.situacao; mostrarLista(); };
 $("texto").oninput = () => { anotar("texto", $("texto").value); mostrarPrevia(); mostrarLista(); };
@@ -439,6 +449,7 @@ for (const campo of RESULTADOS) {
     if ($(campo).checkValidity()) anotar(campo, $(campo).value === "" ? null : Number($(campo).value));
   };
 }
+$("abrir-videos").onclick = tentar(() => irPara("videos"));
 $("abrir-calendario").onclick = tentar(() => { mes = new Date(); return irPara("calendario"); });
 $("abrir-resultados").onclick = tentar(() => irPara("resultados"));
 for (const [id, passo] of [["mes-anterior", -1], ["mes-seguinte", 1]]) {
@@ -518,6 +529,56 @@ $("arquivo-copia").onchange = tentar(async () => {
     .filter(([n]) => n).map(([n, um, varios]) => `${n} ${n === 1 ? um : varios}`);
   avisar(partes.length ? `Cópia restaurada: ${partes.join(" e ")}.` : "Tudo o que está nesta cópia já estava aqui.", true);
 });
+
+/* Vídeo */
+
+// O editor é grande, então só carrega quando alguém usa.
+let carregado;
+function estudio() {
+  carregado ??= import("/estudio.js").then(modulo => {
+    modulo.preparar({
+      avisar,
+      usar: porVideo,
+      abrirPost: () => abrir(atual),
+      // Volta para a tela de onde a pessoa saiu.
+      fechar: () => $("videos").hidden ? undefined : irPara("videos"),
+    });
+    return modulo;
+  }).catch(() => { carregado = null; throw new Error("O editor de vídeo não abriu. Recarregue a página."); });
+  return carregado;
+}
+
+// Coloca o vídeo pronto no post dele, ou em um rascunho novo.
+async function porVideo(arquivo, id) {
+  if (arquivo.size > LIMITE_MIDIA) throw new Error("O vídeo passa de 200 MB. Baixe o MP4 e publique direto.");
+  if (!posts.some(p => p.id === id)) {
+    const novo = await pedir("POST", "/posts", {});
+    posts.unshift(novo);
+    id = novo.id;
+  }
+  trocar(await pedir("PUT", `/posts/${id}/midia`, arquivo, { "Content-Type": arquivo.type, "X-Nome": encodeURIComponent(arquivo.name) }));
+  atual = id;
+  return id;
+}
+
+$("novo-video").onclick = tentar(async () => (await estudio()).criarProjeto());
+$("editar-video").onclick = tentar(async () => {
+  await salvar();
+  const post = posts.find(p => p.id === atual), nome = post.texto.trim() ? titulo(post).slice(0, 60) : "Meu vídeo";
+  await (await estudio()).editarDoPost(post.id, nome, async () => {
+    if (!post.midia_nome) return null;
+    const resposta = await enviar(`/api/posts/${post.id}/midia`);
+    return new File([await resposta.blob()], post.midia_nome, { type: post.midia_tipo });
+  });
+});
+
+/* Menu do celular */
+
+function fecharMenu() {
+  document.querySelector("aside").classList.remove("aberto");
+  $("menu").ariaExpanded = "false";
+}
+$("menu").onclick = () => { $("menu").ariaExpanded = String(document.querySelector("aside").classList.toggle("aberto")); };
 
 /* Publicação */
 
