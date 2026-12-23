@@ -19,16 +19,18 @@ const MODELOS = [
 const TELAS = ["vazio", "editor", "calendario", "resultados"];
 
 let posts = [], ideias = [], mes = new Date(), perfil = {}, atual = null, aba = "rascunho", aberta = false;
-let pendente = {}, espera = 0, fila = Promise.resolve();
+let enderecoMidia = "", pendente = {}, espera = 0, fila = Promise.resolve();
 const avisados = new Set();
 
 /* Conversa com o servidor */
+
+let enviar = (caminho, opcoes) => fetch(caminho, opcoes);
 
 async function pedir(metodo, caminho, corpo, cabecalhos = {}) {
   const json = corpo !== undefined && !(corpo instanceof File);
   let resposta;
   try {
-    resposta = await fetch(`/api${caminho}`, {
+    resposta = await enviar(`/api${caminho}`, {
       method: metodo,
       headers: { "X-Gaveta": "1", ...(json && { "Content-Type": "application/json" }), ...cabecalhos },
       body: json ? JSON.stringify(corpo) : corpo,
@@ -74,6 +76,7 @@ function salvar() {
   const envio = fila.then(async () => {
     try {
       await pedir("PATCH", `/posts/${id}`, dados);
+      if (ONLINE) localStorage.removeItem("pendente");
       if (id === atual && !Object.keys(pendente).length) $("salvo").textContent = "Salvo";
     } catch (erro) {
       if (id === atual) {
@@ -324,7 +327,13 @@ function mostrarMidia(post) {
   $("previa-midia").replaceChildren();
   if (!post.midia_nome) return;
   const video = post.midia_tipo.startsWith("video/"), midia = document.createElement(video ? "video" : "img");
-  midia.src = `/api/posts/${post.id}/midia?${post.midia_arquivo}`;
+  const endereco = `/api/posts/${post.id}/midia`;
+  if (ONLINE) {
+    enviar(endereco).then(resposta => resposta.blob()).then(blob => {
+      URL.revokeObjectURL(enderecoMidia);
+      midia.src = enderecoMidia = URL.createObjectURL(blob);
+    });
+  } else midia.src = `${endereco}?${post.midia_arquivo}`;
   if (video) midia.controls = true; else midia.alt = "Imagem do post";
   $("previa-midia").append(midia);
 }
@@ -541,25 +550,31 @@ $("form-perfil").onsubmit = tentar(async () => {
 
 /* Versão online */
 
+// O banco do navegador não termina de gravar se a página fecha. O que falta
+// salvar fica anotado aqui, que é imediato, e entra no banco na próxima visita.
+function anotarPressa() {
+  if (ONLINE && Object.keys(pendente).length) localStorage.setItem("pendente", JSON.stringify({ id: atual, dados: pendente }));
+}
+
+async function recuperarPressa() {
+  const { id, dados } = JSON.parse(localStorage.getItem("pendente") ?? "{}");
+  if (id) await pedir("PATCH", `/posts/${id}`, dados).catch(() => { /* O post foi excluído. */ });
+  localStorage.removeItem("pendente");
+}
+
 // Sem o servidor em Python, o online.js responde no lugar dele.
 async function prepararOnline() {
-  const guarda = navigator.serviceWorker;
-  if (!guarda) throw new Error("Este navegador não deixa guardar os posts. Tente em uma janela normal, fora do modo privado.");
+  const { atender } = await import("/online.js");
+  enviar = (caminho, opcoes) => atender(new Request(caminho, opcoes), caminho.slice(4));
+  await recuperarPressa();
   $("onde").textContent = "Seus posts ficam só neste navegador. Se você limpar os dados dele, os posts somem: baixe uma cópia de vez em quando.";
-  await guarda.register("/online.js");
-  const registro = await guarda.ready;
-  if (!guarda.controller) {
-    const pronto = new Promise(certo => guarda.addEventListener("controllerchange", certo, { once: true }));
-    registro.active.postMessage("assumir");
-    await pronto;
-  }
-  // Nem todo navegador passa os downloads pelo online.js, então baixa por aqui.
+  // Os links de download também são atendidos aqui.
   addEventListener("click", evento => {
     const link = evento.target.closest?.('a[href^="/api/"]');
     if (!link) return;
     evento.preventDefault();
     tentar(async () => {
-      const resposta = await fetch(link.href);
+      const resposta = await enviar(link.getAttribute("href"));
       if (!resposta.ok) throw new Error("Não deu para baixar o arquivo.");
       const baixar = document.createElement("a");
       baixar.href = URL.createObjectURL(await resposta.blob());
@@ -572,8 +587,15 @@ async function prepararOnline() {
 
 /* Começo */
 
+// No celular, trocar de aplicativo pode fechar a página sem outro aviso.
+addEventListener("visibilitychange", () => {
+  if (!document.hidden) return;
+  anotarPressa();
+  salvar().catch(erro => avisar(erro.message));
+});
 addEventListener("pagehide", () => {
   if (!Object.keys(pendente).length) return;
+  if (ONLINE) return anotarPressa();
   fetch(`/api/posts/${atual}`, { method: "PATCH", keepalive: true, headers: { "X-Gaveta": "1" }, body: JSON.stringify(pendente) });
 });
 

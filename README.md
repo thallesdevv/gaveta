@@ -3,6 +3,8 @@
 Um lugar para escrever, organizar e agendar seus posts do LinkedIn. Roda só no
 seu computador, em Python puro, sem instalar nada além do Python.
 
+**Use agora:** https://gaveta-lovat.vercel.app
+
 <img src="tela.jpg" width="640" alt="Calendário do Gaveta com posts publicados e agendados, em dados de exemplo">
 
 ## O que faz
@@ -22,8 +24,8 @@ seu computador, em Python puro, sem instalar nada além do Python.
 
 ## Versão online
 
-A mesma tela também roda na internet, sem o servidor em Python. Nela, um
-service worker ([online.js](pagina/online.js)) responde aos pedidos e guarda
+A mesma tela também roda na internet, sem o servidor em Python. Nela, o
+[online.js](pagina/online.js) responde aos pedidos no lugar do servidor e guarda
 tudo no navegador de cada pessoa. Nenhum post sai do aparelho.
 
 Como os dados ficam no navegador, limpar os dados do site apaga os posts. O

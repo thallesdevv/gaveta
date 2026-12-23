@@ -1,19 +1,9 @@
-"use strict";
-
 // Usado só na versão online: responde aos mesmos pedidos que o app.py, mas
 // guarda tudo no navegador da pessoa. Nada é enviado para a internet.
 
 const LIMITES = { texto: 3000, comentario: 1250 };
 const RESULTADOS = ["visualizacoes", "reacoes", "total_comentarios"];
 const MIDIAS = { "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp", "video/mp4": ".mp4" };
-
-addEventListener("install", () => skipWaiting());
-addEventListener("activate", evento => evento.waitUntil(clients.claim()));
-addEventListener("message", evento => evento.waitUntil(clients.claim()));
-addEventListener("fetch", evento => {
-  const url = new URL(evento.request.url);
-  if (url.origin === location.origin && url.pathname.startsWith("/api/")) evento.respondWith(atender(evento.request, url.pathname.slice(4)));
-});
 
 class Falha extends Error {
   constructor(mensagem, codigo = 400) { super(mensagem); this.codigo = codigo; }
@@ -123,7 +113,7 @@ async function trocarMidia(lojas, id, blob, nome) {
 
 const json = (dados, codigo = 200) => new Response(JSON.stringify(dados), { status: codigo, headers: { "Content-Type": "application/json" } });
 
-async function atender(pedido, caminho) {
+export async function atender(pedido, caminho) {
   try {
     return await responder(pedido, caminho);
   } catch (erro) {
@@ -135,7 +125,7 @@ async function atender(pedido, caminho) {
 
 async function responder(pedido, caminho) {
   const [, tipo, numero, acao] = caminho.split("/"), id = Number(numero), rota = `${pedido.method} ${tipo}${numero ? "/id" : ""}${acao ? `/${acao}` : ""}`;
-  if (rota === "GET posts/id/midia") return enviarMidia(pedido, id);
+  if (rota === "GET posts/id/midia") return enviarMidia(id);
   if (rota === "GET copia") return enviarCopia();
   // O corpo é lido antes, porque a gravação não pode esperar por outra coisa.
   const blob = rota === "PUT posts/id/midia" ? await pedido.blob() : null;
@@ -177,16 +167,10 @@ async function responder(pedido, caminho) {
   return json(await gravar(acoes[rota]));
 }
 
-async function enviarMidia(pedido, id) {
+async function enviarMidia(id) {
   const blob = await gravar(async l => promessa(l("midias").get((await obter(l, id)).midia_arquivo ?? "")));
   if (!blob) throw new Falha("o post não tem mídia", 404);
-  const cabecalhos = { "Content-Type": blob.type, "Accept-Ranges": "bytes" };
-  // O Safari só toca vídeos se puder pedir um pedaço de cada vez.
-  const trecho = /^bytes=(\d+)-(\d*)$/.exec(pedido.headers.get("Range") ?? "");
-  if (!trecho) return new Response(blob, { headers: cabecalhos });
-  const inicio = Number(trecho[1]), fim = Math.min(trecho[2] ? Number(trecho[2]) : blob.size - 1, blob.size - 1);
-  if (inicio > fim) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${blob.size}` } });
-  return new Response(blob.slice(inicio, fim + 1, blob.type), { status: 206, headers: { ...cabecalhos, "Content-Range": `bytes ${inicio}-${fim}/${blob.size}` } });
+  return new Response(blob, { headers: { "Content-Type": blob.type } });
 }
 
 /* Cópia em ZIP, sem compressão */
