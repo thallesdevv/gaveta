@@ -2,6 +2,8 @@
 
 const $ = id => document.getElementById(id);
 const LINKEDIN = "https://www.linkedin.com/feed/?shareActive=true";
+// O app.py só atende nestes endereços. Fora deles, a página está na internet.
+const ONLINE = !["127.0.0.1", "localhost"].includes(location.hostname);
 const LIMITE_MIDIA = 200 * 1024 * 1024;
 const RESULTADOS = ["visualizacoes", "reacoes", "total_comentarios"];
 const MODELOS = [
@@ -32,7 +34,7 @@ async function pedir(metodo, caminho, corpo, cabecalhos = {}) {
       body: json ? JSON.stringify(corpo) : corpo,
     });
   } catch {
-    throw new Error("O Gaveta foi fechado. Abra de novo com: python app.py");
+    throw new Error(ONLINE ? "Não deu para salvar. Recarregue a página." : "O Gaveta foi fechado. Abra de novo com: python app.py");
   }
   const dados = await resposta.json();
   if (!resposta.ok) throw new Error(`Não deu certo: ${dados.erro}.`);
@@ -375,8 +377,10 @@ function lembrar() {
     if (avisados.has(post.id + post.agendado_para)) continue;
     avisados.add(post.id + post.agendado_para);
     if (window.Notification?.permission !== "granted") continue;
-    const aviso = new Notification("Hora de publicar no LinkedIn", { body: titulo(post) });
-    aviso.onclick = () => { focus(); abrir(post.id); };
+    try {
+      const aviso = new Notification("Hora de publicar no LinkedIn", { body: titulo(post) });
+      aviso.onclick = () => { focus(); abrir(post.id); };
+    } catch { /* O Chrome do Android não aceita: fica só o aviso na página. */ }
   }
 }
 
@@ -535,6 +539,37 @@ $("form-perfil").onsubmit = tentar(async () => {
   mostrarPerfil();
 });
 
+/* Versão online */
+
+// Sem o servidor em Python, o online.js responde no lugar dele.
+async function prepararOnline() {
+  const guarda = navigator.serviceWorker;
+  if (!guarda) throw new Error("Este navegador não deixa guardar os posts. Tente em uma janela normal, fora do modo privado.");
+  $("onde").textContent = "Seus posts ficam só neste navegador. Se você limpar os dados dele, os posts somem: baixe uma cópia de vez em quando.";
+  await guarda.register("/online.js");
+  const registro = await guarda.ready;
+  if (!guarda.controller) {
+    const pronto = new Promise(certo => guarda.addEventListener("controllerchange", certo, { once: true }));
+    registro.active.postMessage("assumir");
+    await pronto;
+  }
+  // Nem todo navegador passa os downloads pelo online.js, então baixa por aqui.
+  addEventListener("click", evento => {
+    const link = evento.target.closest?.('a[href^="/api/"]');
+    if (!link) return;
+    evento.preventDefault();
+    tentar(async () => {
+      const resposta = await fetch(link.href);
+      if (!resposta.ok) throw new Error("Não deu para baixar o arquivo.");
+      const baixar = document.createElement("a");
+      baixar.href = URL.createObjectURL(await resposta.blob());
+      baixar.download = link.download || `gaveta-${local(new Date()).slice(0, 10)}.zip`;
+      baixar.click();
+      setTimeout(() => URL.revokeObjectURL(baixar.href), 60000);
+    })();
+  });
+}
+
 /* Começo */
 
 addEventListener("pagehide", () => {
@@ -543,6 +578,7 @@ addEventListener("pagehide", () => {
 });
 
 tentar(async () => {
+  if (ONLINE) await prepararOnline();
   [posts, ideias, perfil] = await Promise.all([pedir("GET", "/posts"), pedir("GET", "/ideias"), pedir("GET", "/perfil")]);
   mostrarPerfil();
   await abrir((posts.find(atrasado) ?? posts.find(p => p.situacao === "rascunho"))?.id ?? null);

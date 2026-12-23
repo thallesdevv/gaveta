@@ -20,7 +20,17 @@ seu computador, em Python puro, sem instalar nada além do Python.
   resultados mostra o que funcionou melhor.
 - **Reaproveitar:** duplica um post que deu certo.
 
-## Como usar
+## Versão online
+
+A mesma tela também roda na internet, sem o servidor em Python. Nela, um
+service worker ([online.js](pagina/online.js)) responde aos pedidos e guarda
+tudo no navegador de cada pessoa. Nenhum post sai do aparelho.
+
+Como os dados ficam no navegador, limpar os dados do site apaga os posts. O
+Safari também pode apagar depois de uma semana sem visitas. Baixe uma cópia de
+vez em quando.
+
+## Como usar no computador
 
 No Windows, dê dois cliques em `Gaveta.bat`. Ou, no terminal:
 
@@ -50,6 +60,7 @@ Para restaurar, feche o Gaveta e extraia o ZIP dentro de `dados/`.
 | [app.py](app.py) | Servidor local e API |
 | [banco.py](banco.py) | Posts em SQLite |
 | [pagina/](pagina) | A tela, sem frameworks |
+| [vercel.json](vercel.json) | Publicação da versão online |
 | [testes/](testes) | Testes do banco e da API |
 
 O servidor só aceita conexões deste computador e recusa pedidos de outros sites.
