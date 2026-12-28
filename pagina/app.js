@@ -55,8 +55,12 @@ function avisar(mensagem, bom = false) {
   $("aviso").classList.toggle("bom", bom);
   $("aviso").textContent = mensagem;
   $("aviso").hidden = !mensagem;
+  // Uma boa notícia some sozinha. Um erro fica até a próxima ação.
+  clearTimeout(esperaAviso);
+  if (bom) esperaAviso = setTimeout(() => { $("aviso").hidden = true; }, 6000);
 }
 
+let esperaAviso = 0;
 // Executa uma ação e mostra o erro na tela, se houver.
 const tentar = acao => async evento => {
   try { avisar(""); await acao(evento); } catch (erro) { avisar(erro.message); }
@@ -287,6 +291,15 @@ function mostrarCalendario() {
   });
   dias[0].style.gridColumnStart = new Date(ano, m, 1).getDay() + 1;
   $("dias").replaceChildren(...dias);
+  // No celular o título não cabe no dia, então os posts do mês vão em uma lista.
+  $("do-mes").hidden = !doMes.length;
+  $("do-mes").replaceChildren(...doMes.sort((a, b) => diaDe(a).localeCompare(diaDe(b))).map(post => {
+    const item = document.createElement("li"), linha = botao("", () => abrir(post.id));
+    linha.dataset.situacao = post.situacao;
+    linha.append(parte("b", "", Number(diaDe(post).slice(8))), parte("span", "", titulo(post)), parte("small", "", ETAPAS[post.situacao][1]));
+    item.append(linha);
+    return item;
+  }));
 }
 
 async function criarEm(data) {
@@ -332,7 +345,7 @@ function mostrarResultados() {
     celulas[1].append(medida);
     const interacao = post.visualizacoes ? 100 * (post.reacoes + post.total_comentarios) / post.visualizacoes : 0;
     [[numero(post.reacoes), "reações"], [numero(post.total_comentarios), "comentários"],
-      [`${interacao.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`, "de interação"]].forEach(([valor, nome], i) => {
+      [`${interacao.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`, "interação"]].forEach(([valor, nome], i) => {
       celulas[i + 2].textContent = valor;
       celulas[i + 2].dataset.nome = nome;
     });
@@ -504,7 +517,7 @@ const novoPost = tentar(async () => {
   $("texto").focus();
 });
 $("novo").onclick = $("escrever-agora").onclick = novoPost;
-$("video-agora").onclick = tentar(async () => (await estudio()).criarProjeto());
+$("video-agora").onclick = $("primeiro-video").onclick = tentar(async () => (await estudio()).criarProjeto());
 $("abrir-inicio").onclick = tentar(async () => { await abrir(null); lembrar(); });
 for (const botao of $("abas").children) botao.onclick = () => { aba = botao.dataset.situacao; mostrarLista(); };
 $("texto").oninput = () => { anotar("texto", $("texto").value); mostrarPrevia(); mostrarLista(); };
@@ -702,6 +715,7 @@ $("abrir-perfil").onclick = () => {
   $("perfil-descricao").value = perfil.descricao;
   $("perfil").showModal();
 };
+$("fechar-perfil").onclick = () => $("perfil").close();
 $("form-perfil").onsubmit = tentar(async () => {
   perfil = await pedir("PATCH", "/perfil", { nome: $("perfil-nome").value.trim(), descricao: $("perfil-descricao").value.trim() });
   mostrarPerfil();

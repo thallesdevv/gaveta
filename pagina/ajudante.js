@@ -203,6 +203,7 @@
   const mostrarLendo = () => { $("ajudante-voz").ariaPressed = String(lendo); };
 
   $("chamar").onclick = $("estudio-ajuda").onclick = alternar;
+  $("ajuda-menu").onclick = () => { fecharMenu(); abrirAjudante(); };
   $("ajudante-fechar").onclick = fechar;
   $("rever").onclick = () => { fechar(); receber(); };
   $("ajudante-voz").onclick = () => {

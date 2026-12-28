@@ -1,6 +1,7 @@
 import http.client
 import io
 import json
+import re
 import sqlite3
 import tempfile
 import threading
@@ -11,6 +12,8 @@ from pathlib import Path
 
 from app import Servidor
 from banco import Banco, NaoEncontrado
+
+RAIZ = Path(__file__).resolve().parent.parent
 
 
 class TestBanco(unittest.TestCase):
@@ -229,6 +232,11 @@ class TestServidor(unittest.TestCase):
                 "PUT", f"/api/posts/{id_}/midia", b"x", Content_Type=tipo
             )
             self.assertEqual(codigo, 400)
+
+    def test_pagina_nao_repete_ids(self):
+        # Com um id repetido, o JavaScript muda só o primeiro e o outro para.
+        ids = re.findall(r'\sid="([^"]+)"', (RAIZ / "pagina" / "index.html").read_text(encoding="utf-8"))
+        self.assertEqual([i for i in set(ids) if ids.count(i) > 1], [])
 
     def test_recusa_outros_sites(self):
         self.assertEqual(self.pedir("POST", "/api/posts", {}, X_Gaveta="")[0], 403)

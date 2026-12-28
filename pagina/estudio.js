@@ -572,7 +572,7 @@ function pintar() {
   if (lugar?.trecho.tipo === "video") {
     const el = videoDe(lugar.trecho);
     // Sem o quadro ainda, mantém o que está na tela para não piscar.
-    if (el.readyState < 2 && !mudou) return;
+    if (el.readyState < 2 && !mudou) return mostrarAlca();
     quadro = quadroDe(el);
   } else if (lugar?.trecho.tipo === "imagem") quadro = arquivos.get(lugar.trecho.arquivo)?.quadro ?? null;
   const plano = editandoMarca(), camera = temCamera(lugar?.trecho) ? quadroDe(videoDe(lugar.trecho, true)) : null;

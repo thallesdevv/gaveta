@@ -105,6 +105,7 @@ e do computador para o site.
 | [app.py](app.py) | Servidor local e API |
 | [banco.py](banco.py) | Posts em SQLite |
 | [pagina/](pagina) | A tela, sem frameworks |
+| [pagina/404.html](pagina/404.html) | Página de erro da versão online |
 | [pagina/ajudante.js](pagina/ajudante.js) | Boas-vindas e respostas do ajudante |
 | [pagina/filme.js](pagina/filme.js) | Leitura, desenho e geração dos vídeos |
 | [pagina/estudio.js](pagina/estudio.js) | Tela do editor de vídeo |
