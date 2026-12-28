@@ -184,7 +184,7 @@ progress { width: 100%; height: 12px; margin: 18px 0 8px; accent-color: var(--az
 @media (max-width: 760px) {
   #estudio { grid: auto minmax(0, 1fr) auto auto auto minmax(150px, 30vh) / minmax(0, 1fr); grid-template-areas: "topo" "cena" "controles" "linha" "mais" "painel"; }
   #estudio-topo { gap: 6px; padding: 8px 10px; }
-  #estudio-salvo, #ajuda, #controles .texto span, #zoom-tudo { display: none; }
+  #estudio-salvo, #ajuda, #estudio-ajuda, #controles .texto span, #zoom-tudo { display: none; }
   #estudio-salvo + * { margin-left: auto; }
   #projeto-nome { width: 0; flex: 1; }
   #cena { padding: 10px; }

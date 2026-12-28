@@ -20,6 +20,9 @@ de vídeo. No computador, roda em Python puro, sem instalar mais nada.
   primeiro comentário.
 - **Comparar:** você anota visualizações, reações e comentários, e a tela de
   resultados mostra o que funcionou melhor.
+- **Tirar dúvidas:** um ajudante no canto da tela responde sobre o Gaveta e, se você
+  quiser, lê em voz alta. As respostas são prontas, sem inteligência artificial.
+  A voz é a do navegador e aparece no Edge e em outros que tenham uma voz natural.
 - **Reaproveitar:** duplica um post que deu certo.
 
 ## Editor de vídeo
@@ -102,6 +105,7 @@ e do computador para o site.
 | [app.py](app.py) | Servidor local e API |
 | [banco.py](banco.py) | Posts em SQLite |
 | [pagina/](pagina) | A tela, sem frameworks |
+| [pagina/ajudante.js](pagina/ajudante.js) | Boas-vindas e respostas do ajudante |
 | [pagina/filme.js](pagina/filme.js) | Leitura, desenho e geração dos vídeos |
 | [pagina/estudio.js](pagina/estudio.js) | Tela do editor de vídeo |
 | [pagina/voz/](pagina/voz) | Legenda automática |

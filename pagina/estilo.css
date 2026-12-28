@@ -244,7 +244,49 @@ dialog .acoes { margin-top: 16px; }
 #passos-aviso { min-height: 1.5em; color: var(--suave); }
 #form-perfil label { display: grid; gap: 4px; margin-top: 14px; }
 
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+/* Boas-vindas e ajudante */
+.cara { flex: none; width: 40px; height: 40px; }
+.boca, .olhos { transform-box: fill-box; transform-origin: center; }
+.falando .boca { animation: falar .32s ease-in-out infinite alternate; }
+@keyframes falar { from { transform: scaleY(.7); } to { transform: scale(.8, 1.9); } }
+#vindas { width: min(540px, calc(100vw - 32px)); padding: 0; overflow: hidden auto; }
+#vindas-topo { display: flex; align-items: center; gap: 20px; padding: 28px; background: var(--tinta); color: #fff; }
+#vindas-topo .cara { width: 84px; height: 84px; }
+#vindas-topo h2 { font-size: 1.8rem; line-height: 1.12; }
+#vindas-topo p { margin-top: 8px; color: #c3cbe6; }
+#vindas-passos { display: grid; gap: 8px; padding: 22px 28px 0; }
+#vindas-passos li { margin: 0; padding: 11px 16px; border-left: 8px solid var(--cor); border-radius: 8px 12px 12px 8px; background: var(--fundo); transition: background .2s; }
+#vindas-passos .agora { background: var(--cor); }
+#vindas .acoes { margin: 0; padding: 22px 28px 28px; }
+#vindas-ouvir { display: inline-flex; align-items: center; gap: 8px; }
+#chamar { position: fixed; right: 26px; bottom: 26px; z-index: 4; width: 60px; height: 60px; padding: 9px; border: 0; border-radius: 20px; background: var(--tinta); box-shadow: 0 0 0 3px var(--fundo), 0 10px 26px rgb(16 25 58 / .35); }
+#chamar:hover { background: var(--azul); }
+#chamar .cara { display: block; width: 42px; height: 42px; }
+.editando #chamar { display: none; }
+#ajudante { position: fixed; right: 26px; bottom: 98px; z-index: 7; display: flex; flex-direction: column; width: 372px; height: min(560px, calc(100vh - 130px)); overflow: hidden; border-radius: 20px; background: var(--folha); color: var(--texto); box-shadow: 0 24px 70px rgb(16 25 58 / .38); }
+.editando #ajudante { bottom: 16px; right: 16px; }
+#ajudante header { display: flex; align-items: center; gap: 12px; padding: 14px 14px 14px 18px; background: var(--tinta); color: #fff; }
+#ajudante h2 { margin-right: auto; font: 650 1.15rem/1.2 var(--titulo); }
+#ajudante header button { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; background: none; }
+#ajudante header button:hover { background: #2a366a; }
+#ajudante header [aria-pressed=true] { background: #ffd874; color: var(--tinta); }
+#conversa { position: relative; flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 16px; overflow-y: auto; }
+.balao, .sugestoes { flex: none; }
+.balao { max-width: 90%; padding: 10px 14px; border-radius: 4px 14px 14px 14px; background: var(--fundo); }
+.balao.pessoa { align-self: flex-end; border-radius: 14px 4px 14px 14px; background: var(--azul); color: #fff; }
+.balao strong { display: block; margin-bottom: 3px; font-weight: 600; }
+.balao button { margin-top: 10px; padding: 6px 13px; }
+.balao p { overflow-wrap: anywhere; }
+.sugestoes { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.sugestoes button { padding: 6px 13px; border-color: #b9c6f7; color: #2239bd; text-align: left; line-height: 1.35; }
+.sugestoes button:hover { background: var(--azul-claro); }
+#form-duvida { display: flex; gap: 8px; padding: 10px 14px 0; }
+#duvida { flex: 1; min-width: 0; }
+#form-duvida button { display: grid; place-items: center; width: 44px; padding: 0; }
+#ajudante > p { padding: 6px 16px 12px; color: var(--suave); font-size: .85rem; }
+#ajudante > p button { padding: 0; font-size: inherit; }
+
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 @media (max-width: 1180px) {
   #abertura { padding: 28px; gap: 28px; }
   #abertura h2 { font-size: 2.3rem; }
@@ -269,6 +311,14 @@ dialog .acoes { margin-top: 16px; }
   #abertura h2 { font-size: 2.1rem; }
   #modelos { grid-template-columns: 1fr 1fr; }
   #fichas { grid-template-columns: 1fr; }
+  main { padding-bottom: 100px; }
+  #chamar { right: 16px; bottom: 16px; }
+  #ajudante, .editando #ajudante { inset: auto 8px 8px; width: auto; height: min(560px, calc(100dvh - 90px)); }
+  #vindas-topo { gap: 14px; padding: 20px; }
+  #vindas-topo .cara { width: 60px; height: 60px; }
+  #vindas-topo h2 { font-size: 1.45rem; }
+  #vindas-passos { padding: 18px 20px 0; }
+  #vindas .acoes { padding: 18px 20px 20px; }
   .cabeca h2 { font-size: 1.7rem; }
   .cartao { padding: 16px; }
   .folha #texto { min-height: 240px; }

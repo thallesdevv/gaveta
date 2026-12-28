@@ -767,5 +767,6 @@ tentar(async () => {
   const aberto = Number(sessionStorage.getItem("aberto"));
   await abrir(posts.some(p => p.id === aberto) ? aberto : null);
   lembrar();
+  if (!localStorage.getItem("conheceu")) receber();
   setInterval(() => { lembrar(); mostrarLista(); }, 30000);
 })();

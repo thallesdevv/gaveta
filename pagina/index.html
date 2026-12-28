@@ -212,6 +212,7 @@
     <span id="estudio-salvo" role="status"></span>
     <button class="icone" id="desfazer" aria-label="Desfazer" title="Desfazer (Ctrl+Z)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5L4 9l4 4M4 9h10a5 5 0 0 1 0 10h-4"/></svg></button>
     <button class="icone" id="refazer" aria-label="Refazer" title="Refazer (Ctrl+Y)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5l4 4-4 4M20 9H10a5 5 0 0 0 0 10h4"/></svg></button>
+    <button id="estudio-ajuda">Ajuda</button>
     <button id="ajuda">Atalhos</button>
     <button class="forte" id="gerar">Gerar vídeo</button>
   </div>
@@ -400,6 +401,43 @@
   </dl>
   <div class="acoes"><button class="forte" id="ajuda-fechar">Entendi</button></div>
 </dialog>
+
+<button id="chamar" aria-label="Tirar uma dúvida" title="Tirar uma dúvida" aria-expanded="false"><svg class="cara" viewBox="0 0 64 64" aria-hidden="true"><rect x="4" y="6" width="56" height="52" rx="14" fill="#fff"/><rect x="11" y="13" width="42" height="17" rx="5" fill="#ffd874"/><rect x="11" y="33" width="42" height="18" rx="5" fill="#a9c8ff"/><g class="olhos" fill="#10193a"><circle cx="24" cy="21.500" r="3.200"/><circle cx="40" cy="21.500" r="3.200"/></g><rect class="boca" x="24" y="39" width="16" height="5" rx="2.500" fill="#10193a"/></svg></button>
+<section id="ajudante" aria-label="Ajudante" hidden>
+  <header>
+    <svg class="cara" viewBox="0 0 64 64" aria-hidden="true"><rect x="4" y="6" width="56" height="52" rx="14" fill="#fff"/><rect x="11" y="13" width="42" height="17" rx="5" fill="#ffd874"/><rect x="11" y="33" width="42" height="18" rx="5" fill="#a9c8ff"/><g class="olhos" fill="#10193a"><circle cx="24" cy="21.500" r="3.200"/><circle cx="40" cy="21.500" r="3.200"/></g><rect class="boca" x="24" y="39" width="16" height="5" rx="2.500" fill="#10193a"/></svg>
+    <h2>Tire sua dúvida</h2>
+    <button id="ajudante-voz" aria-pressed="false" aria-label="Ler as respostas em voz alta" title="Ler as respostas em voz alta" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h4l5 4v-13l-5 4zM16.500 9a4.500 4.500 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/></svg></button>
+    <button id="ajudante-fechar" aria-label="Fechar" title="Fechar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </header>
+  <div id="conversa" role="log" tabindex="0"></div>
+  <form id="form-duvida">
+    <input id="duvida" maxlength="200" autocomplete="off" aria-label="Sua dúvida" placeholder="Como coloco legenda?">
+    <button class="forte" aria-label="Perguntar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+  </form>
+  <p>Respostas prontas sobre o Gaveta. <button class="discreto" id="rever">Ver as boas-vindas</button></p>
+</section>
+
+<dialog id="vindas" aria-labelledby="vindas-titulo">
+  <div id="vindas-topo">
+    <svg class="cara" viewBox="0 0 64 64" aria-hidden="true"><rect x="4" y="6" width="56" height="52" rx="14" fill="#fff"/><rect x="11" y="13" width="42" height="17" rx="5" fill="#ffd874"/><rect x="11" y="33" width="42" height="18" rx="5" fill="#a9c8ff"/><g class="olhos" fill="#10193a"><circle cx="24" cy="21.500" r="3.200"/><circle cx="40" cy="21.500" r="3.200"/></g><rect class="boca" x="24" y="39" width="16" height="5" rx="2.500" fill="#10193a"/></svg>
+    <div>
+      <h2 id="vindas-titulo">Boas-vindas ao Gaveta</h2>
+      <p>Cuide dos seus posts do LinkedIn do começo ao fim. É grátis e sem cadastro.</p>
+    </div>
+  </div>
+  <ul id="vindas-passos">
+    <li data-situacao="ideia"><strong>Guarde ideias.</strong> Uma linha basta para não esquecer.</li>
+    <li data-situacao="rascunho"><strong>Escreva com calma.</strong> Use um modelo e veja a prévia.</li>
+    <li data-situacao="agendado"><strong>Edite vídeos.</strong> Grave, corte e coloque legendas.</li>
+    <li data-situacao="publicado"><strong>Publique na hora certa.</strong> O calendário ajuda no mês.</li>
+  </ul>
+  <div class="acoes">
+    <button class="forte" id="vindas-comecar">Começar</button>
+    <button id="vindas-ouvir" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h4l5 4v-13l-5 4zM16.500 9a4.500 4.500 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/></svg><span>Ouvir</span></button>
+  </div>
+</dialog>
 <script src="/app.js"></script>
+<script src="/ajudante.js"></script>
 </body>
 </html>
