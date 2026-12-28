@@ -26,10 +26,17 @@ de vídeo. No computador, roda em Python puro, sem instalar mais nada.
 
 <img src="editor.jpg" width="640" alt="Editor de vídeo com prévia, linha do tempo, textos e legendas, em dados de exemplo">
 
-- **Gravar** a tela ou a câmera, ou abrir vídeos e imagens.
+- **Gravar** a tela, a câmera ou as duas juntas, com você em um canto que dá para
+  mover, aumentar e esconder. Também abre vídeos e imagens.
+- **Começar por um modelo:** mostrar projeto, dica rápida ou antes e depois.
 - **Cortar, dividir, juntar** e trocar a ordem na linha do tempo.
 - **Tirar pausas:** acha os silêncios da fala e corta de uma vez.
-- **Textos e legendas**, com estilos e entradas. As legendas podem vir de um
+- **Legendas automáticas:** ouve a fala e escreve, com o tempo de cada palavra.
+- **Zoom em um ponto, setas e contornos**, para mostrar o detalhe certo.
+- **Esconder** um e-mail ou uma senha que apareceu na tela.
+- **Melhorar a voz:** diminui o ruído de fundo e iguala o volume.
+- **Capa:** escolhe um momento, põe um título e abre o vídeo com ele.
+- **Textos e legendas**, com estilos e entradas. As legendas também podem vir de um
   texto colado, encaixado na fala, ou de um arquivo `.srt`. Elas acompanham os
   cortes e podem destacar palavra por palavra.
 - **Logo ou foto** por cima do vídeo, e passagens entre os trechos.
@@ -41,7 +48,11 @@ de vídeo. No computador, roda em Python puro, sem instalar mais nada.
 - **Gerar um MP4** e colocar direto no post.
 
 Tudo acontece no navegador, com WebCodecs, sem enviar o vídeo para nenhum
-servidor e sem bibliotecas. Gerar o vídeo foi testado no Edge. Outros navegadores
+servidor. Só a legenda automática usa bibliotecas, que ficam em
+[pagina/voz](pagina/voz) com as licenças. No primeiro uso, ela baixa do Hugging Face
+um modelo de voz de cerca de 80 MB, o Whisper Base. O som não sai do aparelho.
+
+Gerar o vídeo foi testado no Edge. Outros navegadores
 podem deixar editar, mas não gerar, e a página avisa quando isso acontece.
 
 ## Versão online
@@ -69,7 +80,8 @@ Requer Python 3.10 ou mais recente. A página abre em http://127.0.0.1:8765.
 - O Gaveta **não publica sozinho**. O LinkedIn só permite isso a aplicativos
   autorizados, então o envio final é seu.
 - O lembrete só aparece com o Gaveta aberto no navegador.
-- As legendas não são automáticas: você cola o texto e confere o tempo.
+- A legenda automática erra nomes e palavras parecidas, então confira a lista
+  antes de gerar. Em um aparelho com pouca memória, ela pode não abrir.
 - Os vídeos em edição ficam só no navegador e não entram na cópia dos posts. Cada
   um pode ser baixado e aberto em outro computador. O vídeo pronto, depois de
   colocado no post, entra na cópia.
@@ -92,6 +104,7 @@ e do computador para o site.
 | [pagina/](pagina) | A tela, sem frameworks |
 | [pagina/filme.js](pagina/filme.js) | Leitura, desenho e geração dos vídeos |
 | [pagina/estudio.js](pagina/estudio.js) | Tela do editor de vídeo |
+| [pagina/voz/](pagina/voz) | Legenda automática |
 | [vercel.json](vercel.json) | Publicação da versão online |
 | [testes/](testes) | Testes do banco e da API |
 

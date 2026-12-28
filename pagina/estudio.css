@@ -38,7 +38,8 @@
 #estudio-mais svg { width: 24px; height: 24px; padding: 3px; border-radius: 7px; background: var(--grupo, #a9c8ff); color: #10193a; stroke-width: 2; }
 #mais-titulo, #mais-frase, #mais-destaque, #mais-figura { --grupo: #cdb9ff; }
 #mais-legendas { --grupo: #ffd874; }
-#mais-musica, #mais-pausas { --grupo: #9fe3c0; }
+#mais-zoom, #mais-seta, #mais-circulo, #mais-desfoque { --grupo: #ffb59e; }
+#mais-musica, #mais-pausas, #mais-voz { --grupo: #9fe3c0; }
 
 #estudio-topo { grid-area: topo; display: flex; align-items: center; gap: 10px; padding: 2px 6px; }
 #projeto-nome { width: 260px; min-width: 60px; border-color: transparent; background: none; color: #fff; font-weight: 600; }
@@ -46,7 +47,7 @@
 #estudio-salvo { margin-right: auto; color: var(--claro); font-size: .9rem; }
 .icone { display: inline-grid; place-items: center; width: 38px; height: 38px; padding: 0; }
 
-#estudio-mais { grid-area: mais; overflow-y: auto; padding: 12px 8px; border-radius: 16px; background: var(--painel); }
+#estudio-mais { grid-area: mais; overflow-y: auto; padding: 12px 8px; border-radius: 16px; background: var(--painel); scrollbar-width: thin; scrollbar-color: var(--risco) transparent; }
 #estudio-mais h2 { margin: 9px 8px 2px; color: var(--claro); font-size: .9rem; font-weight: 400; }
 #estudio-mais h2:first-child { margin-top: 0; }
 #estudio-mais button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 3px 8px; border: 0; text-align: left; }
@@ -61,9 +62,10 @@
 #guia-y { height: 1px; }
 #estudio-aviso { position: absolute; top: 12px; left: 50%; z-index: 2; width: max-content; max-width: calc(100% - 32px); padding: 8px 14px; border-radius: 8px; background: #fcebea; color: var(--erro); transform: translateX(-50%); }
 #estudio-aviso.bom { background: var(--azul-claro); color: var(--texto); }
-#convite { position: absolute; max-width: 440px; padding: 20px; text-align: center; }
+#convite { position: absolute; max-width: 480px; max-height: 100%; overflow-y: auto; padding: 20px; text-align: center; }
 #convite h2 { font: 700 1.9rem/1.15 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -.02em; }
 #convite p { margin: 10px 0 20px; color: var(--claro); }
+#convite h3 { margin: 26px 0 10px; font-size: 1rem; font-weight: 600; }
 #convite div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 #trilhas { scrollbar-color: var(--risco) transparent; }
 .sem-nada #controles, .sem-nada #trilhas { display: none; }
@@ -76,6 +78,8 @@
 .campo > label, .rotulo { display: block; margin-bottom: 6px; color: var(--claro); font-size: .92rem; font-weight: 400; }
 .campo textarea { padding: 9px 11px; border-color: var(--risco); border-radius: 8px; background: var(--mesa); color: #fff; }
 .opcoes { display: flex; flex-wrap: wrap; gap: 6px; }
+.opcoes.empilhadas { flex-direction: column; }
+.opcoes.empilhadas button { padding: 9px 12px; }
 .opcoes button { flex: 1 0 auto; padding: 5px 10px; font-size: .92rem; }
 #estudio .opcoes [aria-pressed=true] { border-color: #fff; background: #fff; color: var(--texto); font-weight: 600; }
 .cores { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -120,8 +124,12 @@
 .bloco.texto { height: 26px; background: #cdb9ff; color: var(--texto); line-height: 26px; }
 .bloco.texto span { padding: 0 12px; }
 .bloco.texto.legenda { background: #ffd874; }
+.bloco.texto.marca { background: #ffb59e; }
 .bloco.fora { opacity: .4; }
-.bloco.trecho { height: 64px; background: #2a366a; }
+.bloco.trecho { height: 64px; background: #2a366a; box-shadow: inset 0 0 0 1px var(--risco); }
+.bloco.pedido { border: 2px dashed #7f91d8; background: #dfe6ff; color: var(--texto); }
+.bloco.pedido em { position: absolute; left: 14px; bottom: 6px; font-style: normal; font-weight: 600; }
+#estudio .bloco.pedido span { background: none; }
 .bloco.trecho span { position: absolute; top: 5px; left: 11px; padding: 0 6px; border-radius: 5px; background: rgb(10 16 41 / .8); white-space: pre; font-variant-numeric: tabular-nums; }
 .bloco.musica { height: 32px; background: #1c5a50; }
 .bloco.musica span { position: relative; padding: 2px 8px; border-radius: 5px; background: rgb(10 16 41 / .7); line-height: 32px; }
@@ -148,10 +156,25 @@ progress { width: 100%; height: 12px; margin: 18px 0 8px; accent-color: var(--az
 #janela-legendas { width: min(560px, calc(100vw - 32px)); }
 #janela-legendas textarea { min-height: 190px; margin: 14px 0 6px; }
 #legendas-aviso { min-height: 1.5em; }
-#janela-pausas fieldset { display: grid; gap: 8px; margin: 16px 0; padding: 0; border: 0; }
-#janela-pausas legend { margin-bottom: 8px; padding: 0; font-weight: 600; }
-#janela-pausas label { display: flex; align-items: center; gap: 9px; font-weight: 400; }
-#janela-pausas input { width: 18px; height: 18px; margin: 0; accent-color: var(--azul); }
+#legendas-aviso:empty { min-height: 0; }
+#legendas-ouvir { margin-top: 14px; }
+#janela-legendas h3 { margin-top: 22px; font-size: 1rem; }
+#janela-legendas h3 + textarea { min-height: 120px; margin-top: 8px; }
+#janela-capa { width: min(680px, calc(100vw - 32px)); }
+#capa-partes { display: grid; grid-template-columns: minmax(0, 250px) minmax(0, 1fr); gap: 24px; margin: 16px 0; }
+#capa-tela { width: 100%; max-height: 52vh; object-fit: contain; border-radius: 10px; background: #10193a; }
+#capa-partes label { display: block; margin-bottom: 6px; }
+#capa-partes input:not([type=radio]) { width: 100%; margin-bottom: 18px; accent-color: var(--azul); }
+#capa-partes [type=range] { padding: 0; }
+#capa-partes fieldset { padding: 0; border: 0; }
+#capa-partes legend { margin-bottom: 6px; padding: 0; font-weight: 600; }
+#capa-partes fieldset label { display: flex; align-items: center; gap: 9px; font-weight: 400; }
+#capa-partes [type=radio] { width: 18px; height: 18px; margin: 0; accent-color: var(--azul); }
+#janela-voz p, #janela-capa p { color: var(--suave); }
+#janela-pausas fieldset, #janela-voz fieldset { display: grid; gap: 8px; margin: 16px 0; padding: 0; border: 0; }
+#janela-pausas legend, #janela-voz legend { margin-bottom: 8px; padding: 0; font-weight: 600; }
+#janela-pausas label, #janela-voz label { display: flex; align-items: center; gap: 9px; font-weight: 400; }
+#janela-pausas input, #janela-voz input { width: 18px; height: 18px; margin: 0; accent-color: var(--azul); }
 #janela-pausas p { min-height: 1.5em; }
 #janela-ajuda dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; margin: 16px 0; }
 #janela-ajuda dt { font-weight: 600; }
@@ -173,5 +196,7 @@ progress { width: 100%; height: 12px; margin: 18px 0 8px; accent-color: var(--az
   #estudio-mais h2 { display: none; }
   #estudio-mais button { flex: none; width: auto; padding: 6px 10px; }
   .sem-nada #controles, .sem-nada #trilhas, .sem-nada #painel, .sem-nada #estudio-mais { display: none; }
+  #capa-partes { grid-template-columns: 1fr; gap: 14px; }
+  #capa-tela { max-height: 30vh; }
   #lista-videos { grid-template-columns: 1fr 1fr; gap: 18px 12px; }
 }

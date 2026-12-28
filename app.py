@@ -32,6 +32,10 @@ PAGINA = {
     "/filme.js": ("filme.js", "text/javascript; charset=utf-8"),
     "/estudio.js": ("estudio.js", "text/javascript; charset=utf-8"),
     "/estudio.css": ("estudio.css", "text/css; charset=utf-8"),
+    "/voz/legendar.js": ("voz/legendar.js", "text/javascript; charset=utf-8"),
+    "/voz/transformers.min.js": ("voz/transformers.min.js", "text/javascript; charset=utf-8"),
+    "/voz/ort.mjs": ("voz/ort.mjs", "text/javascript; charset=utf-8"),
+    "/voz/ort.wasm": ("voz/ort.wasm", "application/wasm"),
 }
 # Só formatos que o navegador mostra sem executar nada.
 MIDIAS = {
@@ -300,8 +304,13 @@ class Pedido(BaseHTTPRequestHandler):
         self.send_header(
             "Content-Security-Policy",
             "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; "
+            "script-src 'self' 'wasm-unsafe-eval'; "
+            "connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co; "
             "frame-ancestors 'none'",
         )
+        # Isolada, a página pode usar vários núcleos na legenda automática.
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
         self.end_headers()
         try:
             self.wfile.write(corpo)

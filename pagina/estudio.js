@@ -2,8 +2,8 @@
 // O desenho e a geração do arquivo ficam em filme.js.
 
 import {
-  FALANDO, FORMATOS, MUSICA_BAIXA, QPS, Cancelado, abrirImagem, acharFalas, decodificarSom, desenhar, duracaoDe, duracaoTotal, gerar, localizar, medirTexto, passagem,
-  podeGerar, textoVisivel,
+  CAMERA, FALANDO, FORMATOS, MUSICA_BAIXA, QPS, Cancelado, abrirImagem, acharFalas, centroDoZoom, decodificarSom, desenhar, duracaoDe, duracaoTotal, fotografar, gerar,
+  localizar, medirCamera, medirTexto, passagem, podeGerar, somDaFala, somDoArquivo, textoVisivel, zoomEm,
 } from "/filme.js";
 
 const $ = id => document.getElementById(id);
@@ -15,6 +15,33 @@ const ESTILOS = {
   destaque: { nome: "Destaque", texto: "Preste atenção", y: .5, tamanho: 92, estilo: "caixa", cor: "#ffffff", fundo: "#3450e6", animacao: "surgir", forte: true },
 };
 const LEGENDA = { y: .82, tamanho: 54, estilo: "caixa", cor: "#ffffff", fundo: "#10193a", animacao: "nenhuma", legenda: true };
+// Ficam presos à imagem do vídeo, e por isso acompanham o zoom.
+const MARCAS = {
+  zoom: { texto: "Zoom", forca: 2, x: .5, y: .5 },
+  seta: { texto: "Seta", tamanho: 260, angulo: 45, grossura: 14, cor: "#ffd166" },
+  circulo: { texto: "Contorno", largura: 420, altura: 260, grossura: 10, cor: "#ffd166" },
+  desfoque: { texto: "Escondido", largura: 420, altura: 90, grossura: 10, cor: "#10193a" },
+};
+// Começos prontos. Cada "pedido" é um espaço que espera o vídeo da pessoa.
+const MODELOS = {
+  projeto: { nome: "Mostrar projeto", partes: [
+    { dura: 3, frase: "O que o seu projeto resolve" },
+    { dura: 8, pedido: "Grave a tela com o projeto funcionando", titulo: "Como funciona" },
+    { dura: 5, pedido: "Mostre o resultado", titulo: "O resultado" },
+    { dura: 3, frase: "O link está no primeiro comentário" },
+  ] },
+  dica: { nome: "Dica rápida", partes: [
+    { dura: 2.5, frase: "Uma dica para ganhar tempo" },
+    { dura: 10, pedido: "Grave você ou a sua tela explicando a dica", titulo: "A dica em uma frase" },
+    { dura: 3, frase: "Salve para usar depois" },
+  ] },
+  antes: { nome: "Antes e depois", partes: [
+    { dura: 2.5, frase: "O que mudou no meu projeto" },
+    { dura: 5, pedido: "Mostre como era antes", titulo: "Antes" },
+    { dura: 5, pedido: "Mostre como ficou", titulo: "Depois" },
+    { dura: 3, frase: "O que você mudaria?" },
+  ] },
+};
 const DO_ESTILO = ["x", "y", "tamanho", "fonte", "estilo", "cor", "fundo", "animacao", "destaque"];
 // Cada visual muda de uma vez as cores e a letra do vídeo todo.
 const VISUAIS = {
@@ -30,7 +57,7 @@ let tempo = 0, tocando = false, ativo = null, ultimo = 0, escala = 60;
 let pesoMusica = 1, falouAte = 0;
 let passado = [], ponto = 0, esperaSalvar = 0, geracao = null, pronto = null;
 const arquivos = new Map(), videos = new Map();
-const musica = Object.assign(new Audio(), { loop: true });
+const musica = Object.assign(new Audio(), { loop: true }), vozLimpa = new Audio();
 
 /* Banco de projetos */
 
@@ -62,7 +89,7 @@ async function loja(nome, acao) {
   return resultado;
 }
 
-const usados = p => new Set([...p.trechos.map(t => t.arquivo), ...p.textos.map(t => t.arquivo), p.musica?.arquivo].filter(Boolean));
+const usados = p => new Set([...p.trechos.flatMap(t => [t.arquivo, t.camera?.arquivo]), ...p.textos.map(t => t.arquivo), p.musica?.arquivo].filter(Boolean));
 
 async function limparArquivos(projetos) {
   const emUso = new Set(projetos.flatMap(r => [...usados(r.projeto)])), ontem = Date.now() - 86400000;
@@ -198,7 +225,10 @@ async function abrirProjeto(id) {
   const antes = projeto.trechos.length;
   projeto.trechos = projeto.trechos.filter(t => t.tipo === "cor" || arquivos.has(t.arquivo));
   projeto.textos = projeto.textos.filter(t => !t.arquivo || arquivos.has(t.arquivo));
-  for (const trecho of projeto.trechos) trecho.transicao ??= trecho.suave ? "escurecer" : "nenhuma";
+  for (const trecho of projeto.trechos) {
+    trecho.transicao ??= trecho.suave ? "escurecer" : "nenhuma";
+    if (trecho.camera && !arquivos.has(trecho.camera.arquivo)) delete trecho.camera;
+  }
   if (projeto.musica && !arquivos.has(projeto.musica.arquivo)) projeto.musica = null;
   passado = [JSON.stringify(projeto)];
   ponto = tempo = 0;
@@ -210,6 +240,7 @@ async function abrirProjeto(id) {
   ajustarZoom();
   mostrarTudo();
   for (const arquivo of arquivos.values()) analisar(arquivo);
+  prepararVoz().catch(() => {});
 }
 
 async function fechar() {
@@ -219,8 +250,8 @@ async function fechar() {
   document.body.classList.remove("editando");
   for (const el of videos.values()) soltarVideo(el);
   videos.clear();
-  musica.removeAttribute("src");
-  for (const arquivo of arquivos.values()) if (arquivo.url) URL.revokeObjectURL(arquivo.url);
+  for (const som of [musica, vozLimpa]) som.removeAttribute("src");
+  for (const arquivo of arquivos.values()) for (const url of [arquivo.url, arquivo.voz?.url]) if (url) URL.revokeObjectURL(url);
   arquivos.clear();
   registro = projeto = null;
 }
@@ -299,6 +330,7 @@ function voltarPara(novo) {
   if (!pegar()) escolhido = null;
   salvar().catch(erro => avisar(erro.message));
   mostrarTudo();
+  prepararVoz().catch(() => {});
 }
 
 /* Arquivos */
@@ -357,7 +389,8 @@ async function guardar(blob, tipo) {
 
 const novoTrecho = (tipo, dados) => ({ id: crypto.randomUUID(), tipo, arquivo: null, inicio: 0, fim: 4, velocidade: 1, volume: 1, encaixe: "caber", zoom: 1, x: 0, y: 0, movimento: false, transicao: "nenhuma", ...dados });
 
-async function adicionar(lista) {
+// "filmagem" é a câmera gravada junto com a tela.
+async function adicionar(lista, filmagem) {
   pausar();
   const erros = [];
   let ultimoTrecho = null;
@@ -375,8 +408,14 @@ async function adicionar(lista) {
         projeto.musica = { arquivo: arquivo.id, volume: .3, inicio: 0, abaixar: true };
         escolhido = { tipo: "musica" };
       } else {
-        ultimoTrecho = novoTrecho(arquivo.tipo, { arquivo: arquivo.id, fim: arquivo.duracao || 4 });
-        projeto.trechos.splice(lugar++, 0, ultimoTrecho);
+        const pedido = (escolhido?.tipo === "trecho" && pegar()?.pedido ? pegar() : null) ?? projeto.trechos.find(t => t.pedido);
+        ultimoTrecho = novoTrecho(arquivo.tipo, { arquivo: arquivo.id, fim: arquivo.duracao || pedido?.fim || 4 });
+        if (pedido) ocuparPedido(pedido, ultimoTrecho); else projeto.trechos.splice(lugar++, 0, ultimoTrecho);
+        if (filmagem) {
+          ultimoTrecho.camera = { arquivo: (await guardar(filmagem.blob, "video")).id, atraso: filmagem.atraso, modo: "canto" };
+          projeto.camera ??= { ...CAMERA };
+          if (registro !== dono) return;
+        }
         escolhido = { tipo: "trecho", id: ultimoTrecho.id };
       }
     } catch (erro) { erros.push(erro.message); }
@@ -384,6 +423,39 @@ async function adicionar(lista) {
   avisar(erros.join(" "));
   if (vazio) { tempo = 0; ajustarZoom(); } else if (ultimoTrecho) tempo = comecoDe(ultimoTrecho);
   registrar();
+  prepararVoz().catch(() => {});
+}
+
+// O vídeo entra no espaço do modelo, e os textos de cima passam a durar o mesmo que ele.
+function ocuparPedido(pedido, trecho) {
+  const comeco = comecoDe(pedido), fim = comeco + duracaoDe(pedido);
+  for (const texto of projeto.textos) if (!texto.tudo && Math.abs(texto.de - comeco) < .01 && Math.abs(texto.ate - fim) < .01) texto.ate = comeco + duracaoDe(trecho);
+  Object.assign(trecho, { id: pedido.id, transicao: pedido.transicao });
+  projeto.trechos[projeto.trechos.indexOf(pedido)] = trecho;
+}
+
+function usarModelo(nome) {
+  Object.assign(projeto, { visual: "escuro", cor: VISUAIS.escuro.cor, corBarra: VISUAIS.escuro.destaque });
+  let comeco = 0;
+  for (const { dura, pedido, frase, titulo } of MODELOS[nome].partes) {
+    projeto.trechos.push(novoTrecho("cor", { fim: dura, cor: projeto.cor, transicao: comeco ? "fundir" : "nenhuma", ...pedido && { pedido } }));
+    projeto.textos.push(novoTexto(frase ? ESTILOS.frase : ESTILOS.titulo, { tudo: false, animacao: "subir", texto: frase ?? titulo, tamanho: frase ? 96 : 84, de: comeco, ate: comeco + dura }));
+    comeco += dura;
+  }
+  escolhido = { tipo: "trecho", id: projeto.trechos.find(t => t.pedido).id };
+  ajustarZoom();
+  registrar();
+  buscar(comecoDe(pegar()) + .6);
+}
+
+async function porCamera(blob) {
+  const trecho = pegar(), dono = registro, arquivo = await guardar(blob, "video");
+  if (registro !== dono || !projeto.trechos.includes(trecho)) return;
+  trecho.camera = { arquivo: arquivo.id, atraso: 0, modo: "canto" };
+  projeto.camera ??= { ...CAMERA };
+  escolhido = { tipo: "camera" };
+  registrar();
+  buscar(tempo);
 }
 
 // Miniaturas e onda do som, um arquivo por vez para não pesar.
@@ -439,10 +511,14 @@ function soltarVideo(el) {
   el.load();
 }
 
-function videoDe(trecho) {
-  let el = videos.get(trecho.id);
+function videoDe(trecho, camera = false) {
+  const chave_ = camera ? `${trecho.id} camera` : trecho.id, arquivo = camera ? trecho.camera.arquivo : trecho.arquivo;
+  let el = videos.get(chave_);
+  // Desfazer pode ter trocado o arquivo deste trecho.
+  if (el && el.dataset.arquivo !== arquivo) { soltarVideo(el); el = null; }
   if (!el) {
-    el = Object.assign(document.createElement("video"), { preload: "auto", playsInline: true, src: enderecoDe(arquivos.get(trecho.arquivo)) });
+    el = Object.assign(document.createElement("video"), { preload: "auto", playsInline: true, muted: camera, src: enderecoDe(arquivos.get(arquivo)) });
+    el.dataset.arquivo = arquivo;
     el.onloadeddata = pintar;
     el.onseeked = () => {
       const { proximo } = el;
@@ -451,10 +527,10 @@ function videoDe(trecho) {
     };
   }
   // O mais usado vai para o fim. Os esquecidos liberam memória.
-  videos.delete(trecho.id);
-  videos.set(trecho.id, el);
+  videos.delete(chave_);
+  videos.set(chave_, el);
   for (const [id, velho] of videos) {
-    if (videos.size <= 5) break;
+    if (videos.size <= 7) break;
     videos.delete(id);
     soltarVideo(velho);
   }
@@ -463,6 +539,15 @@ function videoDe(trecho) {
 
 const pontoNoArquivo = (trecho, dentro) => Math.min(trecho.inicio + dentro * trecho.velocidade, trecho.fim - .02);
 
+const temCamera = trecho => trecho?.tipo === "video" && trecho.camera && trecho.camera.modo !== "escondida";
+const pontoDaCamera = (trecho, ponto_) => Math.min(Math.max(0, ponto_ + trecho.camera.atraso), arquivos.get(trecho.camera.arquivo).duracao - .02);
+const quadroDe = el => el.readyState >= 2 ? { imagem: el, largura: el.videoWidth, altura: el.videoHeight } : null;
+
+function levarVideo(el, alvo) {
+  if (el.seeking) el.proximo = alvo;
+  else if (Math.abs(el.currentTime - alvo) > .01) el.currentTime = alvo;
+}
+
 // Último quadro do trecho anterior, para a passagem entre os dois.
 function quadroQueSai(lugar) {
   const trecho = passagem(projeto, lugar)?.anterior;
@@ -470,8 +555,12 @@ function quadroQueSai(lugar) {
   if (trecho?.tipo !== "video") return null;
   const el = videoDe(trecho), alvo = Math.max(trecho.inicio, trecho.fim - .04);
   if (!el.seeking && Math.abs(el.currentTime - alvo) > .15) el.currentTime = alvo;
-  return el.readyState >= 2 && !el.seeking ? { imagem: el, largura: el.videoWidth, altura: el.videoHeight } : null;
+  return el.seeking ? null : quadroDe(el);
 }
+
+// Como a imagem aparece agora. Ao editar um zoom ou uma marcação, ela fica inteira.
+let vista = null;
+const editandoMarca = () => !tocando && escolhido?.tipo === "texto" && !!pegar()?.tipo;
 
 function pintar() {
   if (!projeto) return;
@@ -484,9 +573,11 @@ function pintar() {
     const el = videoDe(lugar.trecho);
     // Sem o quadro ainda, mantém o que está na tela para não piscar.
     if (el.readyState < 2 && !mudou) return;
-    if (el.readyState >= 2) quadro = { imagem: el, largura: el.videoWidth, altura: el.videoHeight };
+    quadro = quadroDe(el);
   } else if (lugar?.trecho.tipo === "imagem") quadro = arquivos.get(lugar.trecho.arquivo)?.quadro ?? null;
-  desenhar(ctx, projeto, tempo, quadro, { anterior: lugar && quadroQueSai(lugar), figura: id => arquivos.get(id)?.quadro });
+  const plano = editandoMarca(), camera = temCamera(lugar?.trecho) ? quadroDe(videoDe(lugar.trecho, true)) : null;
+  vista = plano ? null : zoomEm(projeto, tempo);
+  desenhar(ctx, projeto, tempo, quadro, { anterior: lugar && quadroQueSai(lugar), camera, plano, figura: id => arquivos.get(id)?.quadro });
   mostrarAlca();
 }
 
@@ -494,9 +585,9 @@ function buscar(novo) {
   tempo = Math.min(Math.max(novo, 0), duracaoTotal(projeto));
   const lugar = localizar(projeto, tempo);
   if (lugar?.trecho.tipo === "video") {
-    const el = videoDe(lugar.trecho), alvo = pontoNoArquivo(lugar.trecho, lugar.dentro);
-    if (el.seeking) el.proximo = alvo;
-    else if (Math.abs(el.currentTime - alvo) > .01) el.currentTime = alvo;
+    const alvo = pontoNoArquivo(lugar.trecho, lugar.dentro);
+    levarVideo(videoDe(lugar.trecho), alvo);
+    if (temCamera(lugar.trecho)) levarVideo(videoDe(lugar.trecho, true), pontoDaCamera(lugar.trecho, alvo));
   }
   mostrarTempo();
   pintar();
@@ -532,6 +623,7 @@ function pausar() {
   tocando = false;
   for (const el of videos.values()) el.pause();
   musica.pause();
+  vozLimpa.pause();
   mostrarTocando();
   buscar(tempo);
 }
@@ -547,19 +639,33 @@ function passo(agora) {
   ultimo = agora;
   const { trecho, indice, comeco, dentro } = localizar(projeto, tempo), duracao = duracaoDe(trecho);
   if (trecho.tipo === "video") {
-    const el = videoDe(trecho);
+    const el = videoDe(trecho), camera = temCamera(trecho) ? videoDe(trecho, true) : null;
+    // Com a voz melhorada, o som vem dela, e o do vídeo fica mudo.
+    const { voz } = arquivos.get(trecho.arquivo), limpa = projeto.voz && trecho.volume && voz?.forca === projeto.voz ? voz.url : null;
     if (ativo !== trecho.id) {
-      for (const outro of videos.values()) if (outro !== el) outro.pause();
+      for (const outro of videos.values()) if (outro !== el && outro !== camera) outro.pause();
       const alvo = pontoNoArquivo(trecho, dentro);
       if (Math.abs(el.currentTime - alvo) > .05) el.currentTime = alvo;
-      Object.assign(el, { playbackRate: trecho.velocidade, volume: trecho.volume, muted: !trecho.volume });
+      Object.assign(el, { playbackRate: trecho.velocidade, volume: trecho.volume, muted: !trecho.volume || !!limpa });
       el.play().catch(() => {});
+      if (camera) {
+        Object.assign(camera, { currentTime: pontoDaCamera(trecho, alvo), playbackRate: trecho.velocidade });
+        camera.play().catch(() => {});
+      }
+      if (limpa) {
+        if (vozLimpa.src !== limpa) vozLimpa.src = limpa;
+        Object.assign(vozLimpa, { currentTime: alvo, playbackRate: trecho.velocidade, volume: trecho.volume });
+        vozLimpa.play().catch(() => {});
+      } else vozLimpa.pause();
+    }
+    for (const [outro, certo] of [camera && [camera, pontoDaCamera(trecho, el.currentTime)], limpa && [vozLimpa, el.currentTime]].filter(Boolean)) {
+      if (!el.seeking && !outro.seeking && Math.abs(outro.currentTime - certo) > .12) outro.currentTime = certo;
     }
     // O vídeo manda no relógio, então imagem e som ficam juntos.
     if (!el.seeking && el.readyState >= 2) tempo = Math.max(tempo, comeco + (el.currentTime - trecho.inicio) / trecho.velocidade);
     if (el.ended || el.currentTime >= trecho.fim - .01) tempo = comeco + duracao + 1e-4;
   } else {
-    if (ativo !== trecho.id) for (const outro of videos.values()) outro.pause();
+    if (ativo !== trecho.id) for (const outro of [...videos.values(), vozLimpa]) outro.pause();
     tempo += andou;
   }
   if (ativo !== trecho.id) {
@@ -594,6 +700,7 @@ const comecoDe = trecho => projeto.trechos.slice(0, projeto.trechos.indexOf(trec
 function pegar() {
   if (!escolhido) return null;
   if (escolhido.tipo === "musica") return projeto.musica;
+  if (escolhido.tipo === "camera") return projeto.trechos.some(t => t.camera) ? projeto.camera : null;
   return projeto[escolhido.tipo === "texto" ? "textos" : "trechos"].find(i => i.id === escolhido.id) ?? null;
 }
 
@@ -610,19 +717,23 @@ function aplicar(texto, dados) {
   for (const outro of projeto.textos) if (outro.legenda) Object.assign(outro, estilo);
 }
 
-function areaDoTexto(texto) {
-  const ctx = $("palco").getContext("2d");
+function areaDoItem(item) {
+  const ctx = $("palco").getContext("2d"), { width: L, height: A } = ctx.canvas;
+  if (item === projeto.camera) return medirCamera(item, L, A);
   ctx.save();
-  const m = medirTexto(ctx, texto, ctx.canvas.width, ctx.canvas.height);
+  const m = medirTexto(ctx, item, L, A);
   ctx.restore();
   return m;
 }
 
+// A câmera só pode ser movida quando está no canto.
+const cameraNoCanto = () => { const trecho = localizar(projeto, tempo)?.trecho; return temCamera(trecho) && trecho.camera.modo === "canto"; };
+
 function mostrarAlca() {
-  const texto = escolhido?.tipo === "texto" ? pegar() : null, alca = $("alca");
-  alca.hidden = !texto || tocando || !textoVisivel(texto, tempo);
+  const item = ["texto", "camera"].includes(escolhido?.tipo) ? pegar() : null, alca = $("alca");
+  alca.hidden = !item || tocando || localizar(projeto, tempo)?.trecho.limpo || !(item === projeto.camera ? cameraNoCanto() : textoVisivel(item, tempo));
   if (alca.hidden) return;
-  const palco = $("palco"), m = areaDoTexto(texto), k = palco.clientWidth / palco.width, folga = m.tamanho * .3;
+  const palco = $("palco"), m = areaDoItem(item), k = palco.clientWidth / palco.width, folga = m.tamanho * .3;
   Object.assign(alca.style, {
     left: `${palco.offsetLeft + (m.x - folga) * k}px`, top: `${palco.offsetTop + (m.y - folga * .4) * k}px`, width: `${(m.l + folga * 2) * k}px`, height: `${(m.a + folga * .8) * k}px`,
   });
@@ -652,25 +763,31 @@ function arrastar(evento, mover, fim, minimo = 4) {
 function pegarNoPalco(evento) {
   if (!projeto.trechos.length && !projeto.textos.length) return;
   pausar();
-  const palco = $("palco"), caixa = palco.getBoundingClientRect(), k = palco.width / caixa.width;
-  const x = (evento.clientX - caixa.left) * k, y = (evento.clientY - caixa.top) * k;
-  const texto = projeto.textos.filter(t => t.texto.trim() && textoVisivel(t, tempo)).reverse().find(t => {
-    const m = areaDoTexto(t), folga = m.tamanho * .4;
-    return x > m.x - folga && x < m.x + m.l + folga && y > m.y - folga && y < m.y + m.a + folga;
-  });
-  const alvo = texto ?? localizar(projeto, tempo)?.trecho;
+  const palco = $("palco"), caixa = palco.getBoundingClientRect(), k = palco.width / caixa.width, { width: L, height: A } = palco;
+  const x = (evento.clientX - caixa.left) * k, y = (evento.clientY - caixa.top) * k, atual = pegar();
+  const dentroDe = (item, px, py) => {
+    const m = areaDoItem(item), folga = m.tamanho * .4;
+    return px > m.x - folga && px < m.x + m.l + folga && py > m.y - folga && py < m.y + m.a + folga;
+  };
+  // As marcações estão na imagem aproximada, então o clique é levado para lá.
+  const [mx, my] = vista ? [(x - L / 2) / vista.forca + vista.x * L, (y - A / 2) / vista.forca + vista.y * A] : [x, y];
+  const visiveis = projeto.textos.filter(t => t.texto.trim() && textoVisivel(t, tempo)).reverse(), trecho = localizar(projeto, tempo)?.trecho;
+  // O zoom cobre muita coisa, então só responde ao clique depois de escolhido na linha do tempo.
+  const marca = () => visiveis.find(t => t.tipo && (t.tipo !== "zoom" || t === atual) && dentroDe(t, mx, my));
+  const texto = trecho?.limpo ? null : atual?.tipo && visiveis.includes(atual) && dentroDe(atual, x, y) ? atual
+    : visiveis.find(t => !t.tipo && dentroDe(t, x, y)) ?? (cameraNoCanto() && dentroDe(projeto.camera, x, y) ? projeto.camera : null) ?? marca();
+  const alvo = texto ?? trecho;
   if (!alvo) return;
-  escolher(texto ? "texto" : "trecho", alvo.id);
-  if (alvo.tipo === "cor") return;
-  const { x: ax, y: ay } = alvo, meio = texto ? .5 : 0;
+  escolher(alvo === projeto.camera ? "camera" : texto ? "texto" : "trecho", alvo.id);
+  if (alvo.tipo === "cor" || alvo.limpo) return;
+  const { x: ax, y: ay } = alvo, meio = texto ? .5 : 0, zoom = alvo.tipo === "zoom";
   arrastar(evento, (dx, dy) => {
-    let nx = ax + dx / caixa.width, ny = ay + dy / caixa.height;
+    let nx = (zoom ? centroDoZoom(ax, alvo.forca) : ax) + dx / caixa.width, ny = (zoom ? centroDoZoom(ay, alvo.forca) : ay) + dy / caixa.height;
     const noX = Math.abs(nx - meio) < .015, noY = Math.abs(ny - meio) < .012;
     if (noX) nx = meio;
     if (noY) ny = meio;
-    const limite = texto ? n => Math.min(Math.max(n, .02), .98) : n => Math.min(Math.max(n, -1), 1);
-    const dados = { x: limite(nx), y: limite(ny) };
-    if (texto) aplicar(alvo, dados); else Object.assign(alvo, dados);
+    const limite = zoom ? n => centroDoZoom(n, alvo.forca) : texto ? n => Math.min(Math.max(n, .02), .98) : n => Math.min(Math.max(n, -1), 1);
+    aplicar(alvo, { x: limite(nx), y: limite(ny) });
     $("guia-x").hidden = !noX;
     $("guia-y").hidden = !noY;
     Object.assign($("guia-x").style, { left: `${palco.offsetLeft + palco.clientWidth / 2}px`, top: `${palco.offsetTop}px`, height: `${palco.clientHeight}px` });
@@ -682,11 +799,19 @@ function pegarNoPalco(evento) {
   });
 }
 
-function aumentarTexto(evento) {
+const entre = (n, menor, maior) => Math.min(Math.max(n, menor), maior);
+
+function aumentarItem(evento) {
   evento.stopPropagation();
-  const texto = pegar(), inicial = texto.tamanho, largura = Math.max($("alca").offsetWidth, 40);
-  arrastar(evento, dx => {
-    aplicar(texto, { tamanho: Math.round(Math.min(Math.max(inicial * (1 + 2 * dx / largura), 24), texto.arquivo ? 1080 : 220)) });
+  const item = pegar(), { tamanho, forca, largura, altura } = item, lado = Math.max($("alca").offsetWidth, 40), escala_ = FORMATOS[projeto.formato][0] / $("palco").clientWidth;
+  arrastar(evento, (dx, dy) => {
+    const vezes = 1 + 2 * dx / lado;
+    if (item.tipo === "zoom") item.forca = entre(forca / Math.max(vezes, .1), 1.2, 4);
+    else if (largura) Object.assign(item, { largura: Math.round(entre(largura + 2 * dx * escala_, 40, 1900)), altura: Math.round(entre(altura + 2 * dy * escala_, 30, 1900)) });
+    else {
+      const [menor, maior] = item === projeto.camera ? [120, 900] : item.tipo ? [80, 1000] : [24, item.arquivo ? 1080 : 220];
+      aplicar(item, { tamanho: Math.round(entre(tamanho * vezes, menor, maior)) });
+    }
     pintar();
   }, moveu => { if (moveu) registrar(); });
 }
@@ -750,7 +875,7 @@ function mostrarLinha() {
 
   // Textos que se cruzam vão para linhas diferentes.
   const linhas = [];
-  const blocos = [...projeto.textos].sort((a, b) => !!a.legenda - !!b.legenda || (a.tudo ? 0 : a.de) - (b.tudo ? 0 : b.de)).map(texto => {
+  const blocos = [...projeto.textos].sort((a, b) => !!a.legenda - !!b.legenda || !!b.tipo - !!a.tipo || (a.tudo ? 0 : a.de) - (b.tudo ? 0 : b.de)).map(texto => {
     const de = texto.tudo ? 0 : texto.de, ate = texto.tudo ? Math.max(total, MINIMO) : texto.ate, el = bloco("texto", texto, de, ate, texto.texto || "Texto vazio");
     let linha = linhas.findIndex(l => l.fim <= de + 1e-6 && l.legenda === !!texto.legenda);
     if (linha < 0) linha = linhas.push({ legenda: !!texto.legenda }) - 1;
@@ -758,6 +883,7 @@ function mostrarLinha() {
     el.style.top = `${linha * 30}px`;
     el.classList.toggle("fora", de >= total);
     el.classList.toggle("legenda", !!texto.legenda);
+    el.classList.toggle("marca", !!texto.tipo);
     el.append(elemento("span", "", texto.texto.replaceAll("\n", " ") || "Texto vazio"));
     el.onpointerdown = e => moverTexto(e, texto);
     pontas(el, (e, lado) => esticarTexto(e, texto, lado));
@@ -769,10 +895,11 @@ function mostrarLinha() {
 
   let comeco = 0;
   $("trilha-trechos").replaceChildren(...projeto.trechos.map(trecho => {
-    const duracao = duracaoDe(trecho), nome = trecho.tipo === "cor" ? "Cartela" : arquivos.get(trecho.arquivo).nome;
+    const duracao = duracaoDe(trecho), nome = trecho.pedido ? "Falta o vídeo" : trecho.limpo ? "Capa" : trecho.tipo === "cor" ? "Cartela" : arquivos.get(trecho.arquivo).nome;
     const el = bloco("trecho", trecho, comeco, comeco + duracao, nome);
-    if (trecho.tipo === "cor") el.style.background = trecho.cor; else el.append(document.createElement("canvas"));
-    const marcas = [relogio(duracao, true), trecho.velocidade !== 1 && `${String(trecho.velocidade).replace(".", ",")}x`, trecho.tipo === "video" && !trecho.volume && "sem som"].filter(Boolean);
+    el.classList.toggle("pedido", !!trecho.pedido);
+    if (trecho.pedido) el.append(elemento("em", "", nome)); else if (trecho.tipo === "cor") el.style.background = trecho.cor; else el.append(document.createElement("canvas"));
+    const marcas = [relogio(duracao, true), trecho.velocidade !== 1 && `${String(trecho.velocidade).replace(".", ",")}x`, trecho.tipo === "video" && !trecho.volume && "sem som", trecho.camera && "com câmera", trecho.limpo && "capa"].filter(Boolean);
     el.append(elemento("span", "", marcas.join("  ")));
     el.onpointerdown = e => moverTrecho(e, trecho, el);
     pontas(el, (e, lado) => cortarPonta(e, trecho, lado));
@@ -939,7 +1066,7 @@ function dividir() {
   const { trecho, indice, dentro } = lugar;
   if (dentro < MINIMO || duracaoDe(trecho) - dentro < MINIMO) return avisar("Leve a agulha para o meio de um trecho antes de dividir.");
   avisar("");
-  const corte = trecho.inicio + dentro * trecho.velocidade, segundo = { ...trecho, id: crypto.randomUUID(), inicio: corte, transicao: "nenhuma" };
+  const corte = trecho.inicio + dentro * trecho.velocidade, segundo = { ...structuredClone(trecho), id: crypto.randomUUID(), inicio: corte, transicao: "nenhuma" };
   if (trecho.tipo !== "video") Object.assign(segundo, { inicio: 0, fim: trecho.fim - corte });
   trecho.fim = corte;
   projeto.trechos.splice(indice + 1, 0, segundo);
@@ -953,6 +1080,7 @@ function excluir() {
   if (!item) return;
   pausar();
   if (escolhido.tipo === "musica") projeto.musica = null;
+  else if (escolhido.tipo === "camera") for (const trecho of projeto.trechos) delete trecho.camera;
   else if (escolhido.tipo === "texto") projeto.textos = projeto.textos.filter(t => t !== item);
   else projeto.trechos = projeto.trechos.filter(t => t !== item);
   escolhido = null;
@@ -962,9 +1090,9 @@ function excluir() {
 
 function duplicar() {
   const item = pegar();
-  if (!item || escolhido.tipo === "musica") return;
+  if (!item || ["musica", "camera"].includes(escolhido.tipo)) return;
   pausar();
-  const copia = { ...item, id: crypto.randomUUID() };
+  const copia = { ...structuredClone(item), id: crypto.randomUUID() };
   if (escolhido.tipo === "texto") {
     if (!copia.tudo) Object.assign(copia, { de: item.ate, ate: item.ate * 2 - item.de });
     else copia.y = Math.min(.95, copia.y + .12);
@@ -982,7 +1110,7 @@ function novoTexto(estilo, dados = {}) {
 }
 
 function vestir(texto, visual) {
-  if (texto.arquivo) return;
+  if (texto.arquivo || texto.tipo) return;
   const [cor, fundo] = texto.forte ? visual.forte : [visual.letra, visual.fundo];
   Object.assign(texto, { cor, fundo, fonte: visual.fonte, destaque: visual.destaque });
   // Letra escura só com sombra some em cima do vídeo.
@@ -1018,6 +1146,17 @@ function adicionarTexto(estilo) {
   $("painel").querySelector("textarea")?.select();
 }
 
+function adicionarMarca(tipo) {
+  pausar();
+  const lugar = localizar(projeto, tempo), marca = { ...novoTexto({}), y: .5, tipo, ...MARCAS[tipo] };
+  // O que precisa ficar escondido fica assim no trecho inteiro, para não aparecer sem querer.
+  if (tipo === "desfoque") Object.assign(marca, { de: lugar.comeco, ate: lugar.comeco + duracaoDe(lugar.trecho) });
+  projeto.textos.push(marca);
+  escolhido = { tipo: "texto", id: marca.id };
+  registrar();
+  if (tipo !== "desfoque") buscar(Math.min(marca.de + .6, marca.ate - .05));
+}
+
 function adicionarCartela() {
   pausar();
   const cartela = novoTrecho("cor", { fim: 3, cor: projeto.cor }), fim = duracaoTotal(projeto), vazio = !projeto.trechos.length;
@@ -1044,11 +1183,15 @@ function juntarPalavras(palavras, limite) {
 // Divide em frases de tamanho parecido, para não sobrar uma palavra sozinha.
 export function quebrar(texto, limite = 34) {
   return texto.split(/\n+|(?<=[.!?…])\s+/).map(parte => parte.trim()).filter(Boolean).flatMap(parte => {
-    const palavras = parte.split(/\s+/), quantas = juntarPalavras(palavras, limite).length;
-    let menor = Math.ceil(parte.length / quantas);
-    while (menor < limite && juntarPalavras(palavras, menor).length > quantas) menor++;
-    return juntarPalavras(palavras, menor);
+    return dividirFrase(parte.split(/\s+/), limite);
   });
+}
+
+function dividirFrase(palavras, limite) {
+  const quantas = juntarPalavras(palavras, limite).length;
+  let menor = Math.ceil(palavras.join(" ").length / quantas);
+  while (menor < limite && juntarPalavras(palavras, menor).length > quantas) menor++;
+  return juntarPalavras(palavras, menor);
 }
 
 export function lerSrt(texto) {
@@ -1108,6 +1251,171 @@ function legendasDoTexto() {
   porLegendas(encaixarFrases(frases, falado > 1 ? falas : [{ de: 0, ate: duracaoTotal(projeto) }]));
 }
 
+/* Legendas automáticas */
+
+// Separa a fala em pedaços de até 28 segundos, sempre cortando em um silêncio.
+export function pedacosDeFala(som) {
+  const onda = Float32Array.from({ length: Math.ceil(som.length / 320) }, (_, i) => som.subarray(i * 320, (i + 1) * 320).reduce((pico, n) => Math.max(pico, Math.abs(n)), 0));
+  const pedacos = [];
+  for (let { de, ate } of acharFalas(onda, 0, som.length / 16000)) {
+    while (ate - de > 28) {
+      let corte = Math.round((de + 27) * 50);
+      for (let i = corte; i > (de + 18) * 50; i--) if (onda[i] < onda[corte]) corte = i;
+      pedacos.push({ de, ate: corte / 50 });
+      de = corte / 50;
+    }
+    if (pedacos.length && ate - pedacos.at(-1).de <= 28) pedacos.at(-1).ate = ate; else pedacos.push({ de, ate });
+  }
+  return pedacos.map(({ de, ate }) => ({ de, som: som.slice(Math.round(de * 16000), Math.round(ate * 16000)) }));
+}
+
+// Junta as palavras ouvidas em legendas curtas, que mudam nas pausas e no fim das frases.
+export function legendasDasPalavras(palavras, limite = 34) {
+  const frases = [];
+  palavras.forEach((palavra, i) => {
+    const antes = palavras[i - 1];
+    if (!antes || /[.!?…]$/.test(antes.texto) || palavra.de - antes.ate > .6) frases.push([]);
+    frases.at(-1).push(palavra);
+  });
+  const grupos = frases.flatMap(frase => {
+    let i = 0;
+    return dividirFrase(frase.map(p => p.texto), limite).map(linha => frase.slice(i, i += linha.split(" ").length));
+  });
+  return grupos.map((grupo, i) => {
+    const de = grupo[0].de, fim = Math.max(grupo.at(-1).ate, de + .3), seguinte = grupos[i + 1]?.[0].de ?? Infinity;
+    const ate = seguinte - fim < .5 ? Math.max(seguinte, de + .1) : fim + .25;
+    return { de, ate, texto: grupo.map(p => p.texto).join(" "), tempos: grupo.map(p => (p.de - de) / (ate - de)) };
+  });
+}
+
+let ouvinte = null;
+function pararDeOuvir() {
+  ouvinte?.terminate();
+  ouvinte = null;
+  $("legendas-ouvindo").hidden = true;
+  $("legendas-ouvir").disabled = $("legendas-por").disabled = $("legendas-arquivo").disabled = false;
+}
+
+async function ouvirLegendas() {
+  const dizer = (texto, parte) => {
+    $("legendas-estado").textContent = texto;
+    if (parte == null) $("legendas-progresso").removeAttribute("value"); else $("legendas-progresso").value = parte;
+  };
+  $("legendas-ouvindo").hidden = false;
+  $("legendas-ouvir").disabled = $("legendas-por").disabled = $("legendas-arquivo").disabled = true;
+  dizer("Preparando o som…");
+  const meu = ouvinte = new Worker("/voz/legendar.js", { type: "module" });
+  try {
+    const som = await somDaFala(projeto, arquivos), pedacos = som ? pedacosDeFala(som) : [];
+    if (ouvinte !== meu) return;
+    if (!pedacos.length) throw new Error("Não achei nenhuma fala neste vídeo.");
+    const palavras = await new Promise((certo, errado) => {
+      const falhou = texto => errado(new Error(/fetch|network|load|HTTP|Could not locate/i.test(texto) ? "Não deu para baixar o modelo de voz. Confira a internet e tente de novo." : "As legendas automáticas não funcionaram neste aparelho. Feche outras abas e tente de novo, ou cole o texto."));
+      meu.onerror = erro => falhou(String(erro.message));
+      meu.onmessage = ({ data }) => {
+        if (data.erro) falhou(data.erro);
+        else if (data.palavras) certo(data.palavras);
+        else if (data.baixou) dizer(`Preparando o modelo de voz: ${Math.min(80, Math.round(data.baixou / 1e6))} de 80 MB`, Math.min(1, data.baixou / 80e6));
+        else dizer("Ouvindo a fala…", data.feito || null);
+      };
+      dizer("Abrindo o modelo de voz…");
+      meu.postMessage(pedacos);
+    });
+    if (!palavras.length) throw new Error("Não consegui entender a fala. Cole o texto no lugar.");
+    porLegendas(legendasDasPalavras(palavras));
+    avisar("Legendas prontas. Confira a lista ao lado, porque nomes e palavras parecidas podem sair errados.", true);
+  } finally {
+    if (ouvinte === meu) pararDeOuvir(); else meu.terminate();
+  }
+}
+
+/* Voz melhor */
+
+function comoWav(som) {
+  const dados = som.getChannelData(0), v = new DataView(new ArrayBuffer(44)), amostras = new Int16Array(dados.length);
+  for (let i = 0; i < dados.length; i++) amostras[i] = dados[i] * 32767;
+  [..."RIFF"].forEach((c, i) => v.setUint8(i, c.charCodeAt()));
+  v.setUint32(4, 36 + amostras.byteLength, true);
+  [..."WAVEfmt "].forEach((c, i) => v.setUint8(8 + i, c.charCodeAt()));
+  v.setUint32(16, 16, true);
+  for (const [i, n] of [[20, 1], [22, 1], [32, 2], [34, 16]]) v.setUint16(i, n, true);
+  v.setUint32(24, som.sampleRate, true);
+  v.setUint32(28, som.sampleRate * 2, true);
+  [..."data"].forEach((c, i) => v.setUint8(36 + i, c.charCodeAt()));
+  v.setUint32(40, amostras.byteLength, true);
+  return new Blob([v, amostras], { type: "audio/wav" });
+}
+
+// Deixa a voz melhorada pronta para tocar na prévia.
+async function prepararVoz() {
+  const dono = registro, forca = projeto?.voz, estado = texto => { $("voz-estado").textContent = texto; };
+  if (!forca) return estado("");
+  const lista = [...new Set(projeto.trechos.filter(t => t.tipo === "video").map(t => t.arquivo))].map(id => arquivos.get(id)).filter(a => a.voz?.forca !== forca || !a.voz.url);
+  if (lista.length) estado("Melhorando a voz…");
+  for (const arquivo of lista) {
+    if (arquivo.voz?.url) URL.revokeObjectURL(arquivo.voz.url);
+    const som = await somDoArquivo(arquivo, forca);
+    if (registro !== dono || projeto.voz !== forca) return;
+    if (som) arquivo.voz.url ??= URL.createObjectURL(comoWav(som));
+  }
+  ativo = null;
+  estado("Pronto. Toque o vídeo para comparar.");
+}
+
+/* Capa */
+
+let capaPronta = null, fotografando = false, capaMudou = false;
+
+// O vídeo sem a capa antiga e sem os textos. O que foi escondido continua escondido.
+function semCapa() {
+  const copia = JSON.parse(JSON.stringify(projeto));
+  copia.trechos = copia.trechos.filter(t => !t.limpo);
+  acertarTextos(projeto, copia);
+  copia.textos = copia.textos.filter(t => t.arquivo || t.tipo && t.tipo !== "zoom");
+  return copia;
+}
+
+async function verCapa() {
+  capaMudou = true;
+  if (fotografando) return;
+  fotografando = true;
+  try {
+    while (capaMudou && projeto) {
+      capaMudou = false;
+      const copia = semCapa(), titulo = $("capa-titulo").value.trim(), y = Number($("janela-capa").querySelector("[name=capa-lugar]:checked").value);
+      if (titulo) copia.textos.push({ ...novoTexto(ESTILOS.destaque), texto: titulo, y, tamanho: 104, tudo: true, animacao: "nenhuma" });
+      const foto = await fotografar(copia, arquivos, Math.min(Number($("capa-tempo").value), duracaoTotal(copia) - .02)), tela = $("capa-tela");
+      Object.assign(tela, { width: foto.width / 2, height: foto.height / 2 });
+      tela.getContext("2d").drawImage(foto, 0, 0, tela.width, tela.height);
+      capaPronta = foto;
+    }
+  } finally {
+    fotografando = false;
+  }
+}
+
+function abrirCapa() {
+  pausar();
+  const total = duracaoTotal(semCapa()), antes = projeto.trechos.find(t => t.limpo);
+  Object.assign($("capa-tempo"), { max: total, value: Math.max(0, tempo - (antes ? duracaoDe(antes) : 0)) });
+  $("janela-capa").showModal();
+  return verCapa();
+}
+
+const fotoDaCapa = async tipo => { await verCapa(); while (fotografando) await new Promise(certo => setTimeout(certo, 50)); return new Promise(certo => capaPronta.toBlob(certo, tipo, .92)); };
+
+async function porCapa() {
+  const blob = await fotoDaCapa("image/jpeg"), dono = registro, arquivo = await guardar(new File([blob], "Capa", { type: "image/jpeg" }), "imagem");
+  if (registro !== dono) return;
+  projeto.trechos = projeto.trechos.filter(t => !t.limpo);
+  projeto.trechos.unshift(novoTrecho("imagem", { arquivo: arquivo.id, fim: .5, encaixe: "preencher", limpo: true }));
+  escolhido = null;
+  registrar();
+  buscar(0);
+  $("janela-capa").close();
+  avisar("A capa abre o vídeo por meio segundo.", true);
+}
+
 /* Pausas */
 
 const tamanhoDaPausa = () => Number($("janela-pausas").querySelector(":checked").value);
@@ -1144,7 +1452,7 @@ function tirarPausas() {
   const { fica, quantas } = acharPausas(), origem = new Map(), lugar = localizar(projeto, tempo);
   projeto.trechos = projeto.trechos.flatMap(trecho => (fica.get(trecho.id) ?? [null]).map((fala, i, todas) => {
     if (!fala) return trecho;
-    const pedaco = { ...trecho, inicio: fala.de, fim: fala.ate, movimento: trecho.movimento && todas.length === 1 };
+    const pedaco = { ...structuredClone(trecho), inicio: fala.de, fim: fala.ate, movimento: trecho.movimento && todas.length === 1 };
     if (i) { Object.assign(pedaco, { id: crypto.randomUUID(), transicao: "nenhuma" }); origem.set(pedaco.id, trecho.id); }
     return pedaco;
   }));
@@ -1255,11 +1563,7 @@ function painelFigura(figura) {
   return ["Imagem por cima", [
     deslizante("Tamanho", figura.tamanho, [40, 1080, 10], n => porcento(n / 1080), mudar("tamanho")),
     opcoes("Forma", [["normal", "Normal"], ["cantos", "Cantos curvos"], ["redonda", "Redonda"]], figura.forma, mudar("forma")),
-    opcoes("Canto", [["em cima à esquerda", "↖"], ["em cima à direita", "↗"], ["embaixo à esquerda", "↙"], ["embaixo à direita", "↘"]], null, canto => {
-      const [L, A] = FORMATOS[projeto.formato], m = medirTexto(null, figura, L, A), folga = Math.min(L, A) * .045;
-      figura.x = canto.includes("esquerda") ? (m.l / 2 + folga) / L : 1 - (m.l / 2 + folga) / L;
-      figura.y = canto.includes("cima") ? (m.a / 2 + folga) / A : 1 - (m.a / 2 + folga) / A;
-    }),
+    opcoes("Canto", CANTOS, null, canto => levarAoCanto(figura, medirTexto(null, figura, ...FORMATOS[projeto.formato]), canto)),
     deslizante("Opacidade", figura.opacidade, [.1, 1, .05], porcento, mudar("opacidade")),
     opcoes("Entrada", [["nenhuma", "Direta"], ["surgir", "Surgir"], ["subir", "Subir"]], figura.animacao, mudar("animacao")),
     !figura.tudo && MOMENTO(figura),
@@ -1298,7 +1602,56 @@ function painelTexto(texto) {
   return [texto.legenda ? "Legenda" : "Texto", partes];
 }
 
+const CANTOS = [["em cima à esquerda", "↖"], ["em cima à direita", "↗"], ["embaixo à esquerda", "↙"], ["embaixo à direita", "↘"]];
+
+function levarAoCanto(item, m, canto, embaixo = 1) {
+  const [L, A] = FORMATOS[projeto.formato], folga = Math.min(L, A) * .045;
+  item.x = canto.includes("esquerda") ? (m.l / 2 + folga) / L : 1 - (m.l / 2 + folga) / L;
+  item.y = canto.includes("cima") ? (m.a / 2 + folga) / A : embaixo - (m.a / 2 + folga) / A;
+}
+
+function painelMarca(marca) {
+  const mudar = nome => valor => { marca[nome] = valor; }, { tipo } = marca, contorno = ["circulo", "retangulo"].includes(tipo), esconde = ["desfoque", "tapar"].includes(tipo);
+  const tamanho = nome => deslizante(nome === "largura" ? "Largura" : "Altura", marca[nome], [40, FORMATOS[projeto.formato][nome === "largura" ? 0 : 1], 10], n => n, mudar(nome));
+  return [tipo === "zoom" ? "Zoom em um ponto" : tipo === "seta" ? "Seta" : contorno ? "Contorno" : "Esconder", [
+    tipo === "zoom" && elemento("p", "nota", "Arraste o quadro até o ponto que você quer mostrar. Toque o vídeo para ver o efeito."),
+    MOMENTO(marca),
+    tipo === "zoom" && deslizante("Aproximação", marca.forca, [1.2, 4, .1], porcento, mudar("forca")),
+    contorno && opcoes("Forma", [["circulo", "Círculo"], ["retangulo", "Retângulo"]], tipo, mudar("tipo")),
+    esconde && opcoes("Jeito", [["desfoque", "Quadriculado"], ["tapar", "Cor lisa"]], tipo, mudar("tipo")),
+    esconde && elemento("p", "nota", "Para senhas e documentos, use a cor lisa. Se a tela rola, confira o vídeo todo."),
+    tipo === "seta" && deslizante("Direção", marca.angulo, [0, 355, 5], n => `${n}°`, mudar("angulo")),
+    tipo === "seta" && deslizante("Tamanho", marca.tamanho, [80, 1000, 10], n => n, mudar("tamanho")),
+    ...contorno || esconde ? [tamanho("largura"), tamanho("altura")] : [],
+    (contorno || tipo === "seta") && deslizante("Espessura", marca.grossura, [4, 40, 1], n => n, mudar("grossura")),
+    tipo !== "zoom" && tipo !== "desfoque" && cores("Cor", marca.cor, mudar("cor")),
+    noVideoInteiro(marca),
+  ]];
+}
+
+function painelCamera(camera) {
+  const mudar = nome => valor => { camera[nome] = valor; }, trecho = localizar(projeto, tempo)?.trecho, dele = trecho?.camera;
+  return ["Câmera", [
+    dele && opcoes("Neste trecho", [["canto", "No canto"], ["cheia", "Tela cheia"], ["escondida", "Escondida"]], dele.modo, modo => { dele.modo = modo; }),
+    elemento("p", "nota", "Para trocar no meio do vídeo, divida o trecho."),
+    opcoes("Forma", [["redonda", "Redonda"], ["quadrada", "Quadrada"], ["deitada", "Deitada"]], camera.forma, mudar("forma")),
+    deslizante("Tamanho", camera.tamanho, [120, 900, 10], n => porcento(n / 1080), mudar("tamanho")),
+    opcoes("Canto", CANTOS, null, canto => levarAoCanto(camera, medirCamera(camera, ...FORMATOS[projeto.formato]), canto, projeto.textos.some(t => t.legenda) ? .77 : 1)),
+    chave("Espelhar", camera.espelhar, mudar("espelhar")),
+    dele && deslizante("Acertar com a voz", dele.atraso, [Math.floor(dele.atraso * 20 - 20) / 20, Math.ceil(dele.atraso * 20 + 20) / 20, .05], segundos, valor => { dele.atraso = valor; buscar(tempo); }),
+  ]];
+}
+
+function painelPedido(trecho) {
+  const linha = elemento("div", "opcoes empilhadas");
+  linha.append(botao("Escolher arquivo", () => $("escolher-midia").click()), botao("Gravar a câmera", () => gravar("camera")));
+  if (navigator.mediaDevices?.getDisplayMedia) linha.append(botao("Gravar a tela", () => gravar("tela")), botao("Gravar tela e câmera", () => gravar("dupla")));
+  return ["Falta o vídeo", [elemento("p", "nota", `${trecho.pedido}. O que você colocar entra neste lugar.`), linha]];
+}
+
 function painelTrecho(trecho) {
+  if (trecho.pedido) return painelPedido(trecho);
+  if (trecho.limpo) return ["Capa", [deslizante("Duração", trecho.fim, [.3, 3, .1], segundos, valor => { trecho.fim = valor; }), botao("Trocar a capa", abrirCapa)]];
   const arquivo = arquivos.get(trecho.arquivo), mudar = nome => valor => { trecho[nome] = valor; }, indice = projeto.trechos.indexOf(trecho), partes = [];
   if (trecho.tipo !== "video") partes.push(deslizante("Duração", trecho.fim, [.5, Math.max(15, Math.ceil(trecho.fim)), .5], segundos, valor => { trecho.fim = valor; }));
   if (trecho.tipo === "cor") partes.push(cores("Cor", trecho.cor, mudar("cor")));
@@ -1306,6 +1659,9 @@ function painelTrecho(trecho) {
     if (trecho.tipo === "video") {
       partes.push(arquivo.semSom ? elemento("p", "nota", "Este vídeo não tem som.") : deslizante("Volume", trecho.volume, [0, 1, .05], porcento, mudar("volume")));
       partes.push(opcoes("Velocidade", [[.5, "0,5x"], [1, "1x"], [1.25, "1,25x"], [1.5, "1,5x"], [2, "2x"], [4, "4x"]], trecho.velocidade, mudar("velocidade")));
+      const camera = elemento("div", "campo");
+      camera.append(trecho.camera ? botao("Ajustar a câmera", () => escolher("camera")) : botao("Pôr outro vídeo no canto", () => $("escolher-camera").click()));
+      partes.push(camera);
     }
     partes.push(
       opcoes("Encaixe", [["caber", "Mostrar tudo"], ["preencher", "Preencher a tela"]], trecho.encaixe, valor => Object.assign(trecho, { encaixe: valor, x: 0, y: 0 })),
@@ -1339,8 +1695,9 @@ function painelTrecho(trecho) {
 function mostrarPainel() {
   const item = pegar(), foco = document.activeElement?.closest?.("#painel") && document.activeElement.dataset.chave;
   let nome, partes;
-  if (escolhido?.tipo === "texto") [nome, partes] = item.arquivo ? painelFigura(item) : painelTexto(item);
+  if (escolhido?.tipo === "texto") [nome, partes] = item.tipo ? painelMarca(item) : item.arquivo ? painelFigura(item) : painelTexto(item);
   else if (escolhido?.tipo === "trecho") [nome, partes] = painelTrecho(item);
+  else if (escolhido?.tipo === "camera") [nome, partes] = painelCamera(item);
   else if (escolhido?.tipo === "musica") {
     nome = "Música";
     partes = [deslizante("Volume", item.volume, [0, 1, .05], porcento, valor => { item.volume = valor; }),
@@ -1374,8 +1731,9 @@ function mostrarTudo(refazerPainel = true) {
   $("convite").hidden = tem;
   $("desfazer").disabled = !ponto;
   $("refazer").disabled = ponto === passado.length - 1;
-  $("gerar").disabled = $("tocar").disabled = $("dividir").disabled = $("mais-legendas").disabled = $("mais-pausas").disabled = !tem;
-  $("duplicar-item").disabled = !item || escolhido.tipo === "musica";
+  $("gerar").disabled = $("tocar").disabled = $("dividir").disabled = !tem;
+  for (const id of ["legendas", "pausas", "voz", "capa", ...Object.keys(MARCAS)]) $(`mais-${id}`).disabled = !tem;
+  $("duplicar-item").disabled = !item || ["musica", "camera"].includes(escolhido.tipo);
   $("excluir-item").disabled = !item;
   mostrarLinha();
   if (refazerPainel) mostrarPainel();
@@ -1385,39 +1743,54 @@ function mostrarTudo(refazerPainel = true) {
 /* Gravação */
 
 let gravacao = null;
+
+function gravarFaixas(faixas, qualidade) {
+  const som = faixas.some(f => f.kind === "audio"), tipos = som ? ["video/mp4;codecs=avc1.640028,mp4a.40.2", "video/webm;codecs=vp9,opus", "video/webm"] : ["video/mp4;codecs=avc1.640028", "video/webm;codecs=vp9", "video/webm"];
+  const tipo = tipos.find(t => MediaRecorder.isTypeSupported(t)), partes = [], gravador = new MediaRecorder(new MediaStream(faixas), { mimeType: tipo, videoBitsPerSecond: qualidade });
+  const dele = { gravador, comeco: performance.now(), arquivo: nome => new File(partes, nome, { type: tipo.split(";")[0] }) };
+  gravador.onstart = () => { dele.comeco = performance.now(); };
+  gravador.ondataavailable = e => partes.push(e.data);
+  dele.fim = new Promise(certo => { gravador.onstop = certo; });
+  return dele;
+}
+
+// "dupla" grava a tela e a câmera em arquivos separados, para mover a câmera depois.
 async function gravar(fonte) {
   pausar();
-  let imagem;
-  const partes = [], tela = fonte === "tela";
-  try {
-    imagem = tela ? await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: QPS }, audio: true }) : await navigator.mediaDevices.getUserMedia({ video: { width: 1920, height: 1080 }, audio: true });
-  } catch (erro) {
-    if (erro.name === "NotAllowedError") throw new Error("A gravação não começou, porque o navegador não recebeu permissão.");
-    throw new Error(tela ? "Este navegador não grava a tela." : "Não achei uma câmera com microfone.");
-  }
+  const midias = navigator.mediaDevices, tela = fonte !== "camera", fluxos = [];
+  const parar = () => fluxos.forEach(fluxo => fluxo.getTracks().forEach(f => f.stop()));
+  const abrir = async (pedido, falta) => {
+    try { const fluxo = await pedido(); fluxos.push(fluxo); return fluxo; } catch (erro) {
+      parar();
+      throw new Error(erro.name === "NotAllowedError" ? "A gravação não começou, porque o navegador não recebeu permissão." : falta);
+    }
+  };
+  const semCamera = "Não achei uma câmera com microfone.";
+  const imagem = await abrir(tela ? () => midias.getDisplayMedia({ video: { frameRate: QPS }, audio: true }) : () => midias.getUserMedia({ video: { width: 1920, height: 1080 }, audio: true }), tela ? "Este navegador não grava a tela." : semCamera);
+  const rosto = fonte === "dupla" ? await abrir(() => midias.getUserMedia({ video: { width: 1280, height: 720 }, audio: true }), semCamera) : null;
   // Na tela, a voz vem do microfone. Sem ele, fica o som da própria tela.
-  let voz = null;
-  if (tela) voz = await navigator.mediaDevices.getUserMedia({ audio: true }).catch(() => null);
-  const faixas = [imagem.getVideoTracks()[0], ...(voz ?? imagem).getAudioTracks().slice(0, 1)];
-  const tipo = ["video/mp4;codecs=avc1.640028,mp4a.40.2", "video/webm;codecs=vp9,opus", "video/webm"].find(t => MediaRecorder.isTypeSupported(t)), dono = registro;
-  gravacao = new MediaRecorder(new MediaStream(faixas), { mimeType: tipo, videoBitsPerSecond: 8e6 });
-  const inicio = Date.now(), contar = setInterval(() => { $("gravando-tempo").textContent = relogio((Date.now() - inicio) / 1000); }, 500);
-  gravacao.ondataavailable = e => partes.push(e.data);
-  gravacao.onstop = seguro(async () => {
+  let voz = rosto;
+  if (fonte === "tela") { voz = await midias.getUserMedia({ audio: true }).catch(() => null); if (voz) fluxos.push(voz); }
+  const dono = registro, principal = gravarFaixas([imagem.getVideoTracks()[0], ...(voz ?? imagem).getAudioTracks().slice(0, 1)], 8e6);
+  const camera = rosto && gravarFaixas(rosto.getVideoTracks(), 4e6), inicio = Date.now();
+  const contar = setInterval(() => { $("gravando-tempo").textContent = relogio((Date.now() - inicio) / 1000); }, 500);
+  gravacao = { parar() { for (const { gravador } of [principal, camera].filter(Boolean)) if (gravador.state !== "inactive") gravador.stop(); } };
+  Promise.all([principal.fim, camera?.fim]).then(seguro(async () => {
     clearInterval(contar);
-    for (const fluxo of [imagem, voz]) fluxo?.getTracks().forEach(f => f.stop());
+    parar();
     gravacao = null;
     $("gravando").hidden = true;
     $("gravando-video").srcObject = null;
     if (registro !== dono) return;
-    await adicionar([new File(partes, tela ? "Gravação da tela" : "Gravação da câmera", { type: tipo.split(";")[0] })]);
-  });
-  faixas[0].onended = () => gravacao?.state === "recording" && gravacao.stop();
+    await adicionar([principal.arquivo(tela ? "Gravação da tela" : "Gravação da câmera")], camera && { blob: camera.arquivo("Câmera"), atraso: (principal.comeco - camera.comeco) / 1000 });
+  }));
+  for (const fluxo of [imagem, rosto].filter(Boolean)) fluxo.getVideoTracks()[0].onended = () => gravacao?.parar();
   $("gravando-tempo").textContent = "0:00";
-  $("gravando-video").srcObject = tela ? null : imagem;
-  $("gravando-video").hidden = tela;
+  $("gravando-video").srcObject = tela ? rosto : imagem;
+  $("gravando-video").hidden = fonte === "tela";
   $("gravando").hidden = false;
-  gravacao.start(1000);
+  camera?.gravador.start(1000);
+  principal.gravador.start(1000);
 }
 
 /* Geração */
@@ -1429,6 +1802,12 @@ async function comecarGeracao() {
   pausar();
   const total = duracaoTotal(projeto);
   if (total > MAXIMO) throw new Error("O vídeo passa de 15 minutos. Corte um pouco antes de gerar.");
+  const faltam = projeto.trechos.filter(t => t.pedido);
+  if (faltam.length) {
+    escolher("trecho", faltam[0].id);
+    buscar(comecoDe(pegar()) + .1);
+    throw new Error(`Falta colocar o seu vídeo em ${faltam.length === 1 ? "um lugar" : `${faltam.length} lugares`} do modelo. Se não for usar, exclua.`);
+  }
   if (!podeGerar()) throw new Error("Este navegador não gera vídeos. Abra no Chrome ou no Edge do computador.");
   await salvar(true);
   geracao = new AbortController();
@@ -1511,17 +1890,41 @@ function montarTela() {
   $("janela-pausas").onchange = contarPausas;
   $("pausas-tirar").onclick = seguro(tirarPausas);
   ligar("pausas-fechar", () => $("janela-pausas").close());
+  $("escolher-camera").onchange = seguro(async () => {
+    const [video] = $("escolher-camera").files;
+    $("escolher-camera").value = "";
+    if (video) await porCamera(video);
+  });
+  for (const tipo of Object.keys(MARCAS)) ligar(`mais-${tipo}`, () => adicionarMarca(tipo));
+  $("modelos-video").append(...Object.entries(MODELOS).map(([nome, modelo]) => botao(modelo.nome, () => usarModelo(nome))));
+  ligar("mais-voz", () => {
+    pausar();
+    $("janela-voz").querySelector(`[value="${projeto.voz ?? ""}"]`).checked = true;
+    $("janela-voz").showModal();
+    return prepararVoz();
+  });
+  $("janela-voz").onchange = evento => { projeto.voz = evento.target.value || null; registrar(false); prepararVoz().catch(erro => avisar(erro.message)); };
+  ligar("voz-ouvir", () => { $("janela-voz").close(); tocar(); });
+  ligar("voz-fechar", () => $("janela-voz").close());
+  ligar("mais-capa", abrirCapa);
+  $("janela-capa").oninput = seguro(verCapa);
+  ligar("capa-por", porCapa);
+  ligar("capa-baixar", async () => baixar(await fotoDaCapa("image/png"), nomeLimpo(`${projeto.nome} capa`, "png")));
+  ligar("capa-fechar", () => $("janela-capa").close());
+  for (const id of ["mais-dupla", "convite-dupla"]) ligar(id, () => gravar("dupla"));
   for (const id of ["mais-tela", "convite-tela"]) ligar(id, () => gravar("tela"));
   for (const id of ["mais-camera", "convite-camera"]) ligar(id, () => gravar("camera"));
   // Celulares não deixam uma página gravar a tela.
-  if (!navigator.mediaDevices?.getDisplayMedia) $("mais-tela").hidden = $("convite-tela").hidden = true;
-  ligar("parar-gravacao", () => gravacao?.stop());
+  if (!navigator.mediaDevices?.getDisplayMedia) for (const id of ["mais-tela", "convite-tela", "mais-dupla", "convite-dupla"]) $(id).hidden = true;
+  ligar("parar-gravacao", () => gravacao?.parar());
   for (const nome of Object.keys(ESTILOS)) ligar(`mais-${nome}`, () => adicionarTexto(ESTILOS[nome]));
   ligar("mais-legendas", () => { pausar(); $("legendas-aviso").textContent = ""; $("janela-legendas").showModal(); });
   ligar("legendas-fechar", () => $("janela-legendas").close());
   const comLegendas = acao => async () => {
     try { await acao(); $("janela-legendas").close(); } catch (erro) { $("legendas-aviso").textContent = erro.message; }
   };
+  $("legendas-ouvir").onclick = comLegendas(ouvirLegendas);
+  $("janela-legendas").onclose = pararDeOuvir;
   $("legendas-por").onclick = comLegendas(legendasDoTexto);
   $("legendas-arquivo").onclick = () => $("escolher-srt").click();
   $("escolher-srt").onchange = comLegendas(async () => {
@@ -1544,7 +1947,7 @@ function montarTela() {
   $("palco").onpointerdown = pegarNoPalco;
   $("alca").onpointerdown = pegarNoPalco;
   $("alca").ondblclick = $("palco").ondblclick = () => $("painel").querySelector("textarea")?.focus();
-  $("puxador").onpointerdown = aumentarTexto;
+  $("puxador").onpointerdown = aumentarItem;
   $("regua").onpointerdown = passear;
   $("trilhas").onpointerdown = evento => { if (["trilhas", "conteudo", "trilha-textos", "trilha-trechos"].includes(evento.target.id)) escolher(null); };
   $("trilhas").addEventListener("wheel", evento => {
@@ -1577,7 +1980,7 @@ function montarTela() {
 
   new ResizeObserver(() => projeto && mostrarAlca()).observe($("cena"));
   addEventListener("visibilitychange", () => { if (document.hidden && projeto) { pausar(); salvar().catch(() => {}); } });
-  addEventListener("beforeunload", evento => { if (geracao || gravacao) evento.preventDefault(); });
+  addEventListener("beforeunload", evento => { if (geracao || gravacao || ouvinte) evento.preventDefault(); });
   addEventListener("keydown", tecla);
 }
 
