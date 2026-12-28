@@ -1,16 +1,16 @@
 /* Lista de vídeos */
 #lista-videos { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 24px 20px; }
-#lista-videos .capa { position: relative; display: grid; place-items: center; width: 100%; height: 230px; padding: 0; overflow: hidden; border: 0; border-radius: 12px; background: #10193a; }
+#lista-videos .capa { position: relative; display: grid; place-items: center; width: 100%; height: 230px; padding: 0; overflow: hidden; border: 0; border-radius: 8px; background: #16202e; }
 #lista-videos .capa:hover { box-shadow: 0 0 0 3px var(--realce); }
 #lista-videos img { width: 100%; height: 230px; object-fit: contain; }
-#lista-videos .capa span { position: absolute; right: 8px; bottom: 8px; padding: 1px 7px; border-radius: 6px; background: rgb(10 16 41 / .85); color: #fff; font-size: .85rem; font-variant-numeric: tabular-nums; }
+#lista-videos .capa span { position: absolute; right: 8px; bottom: 8px; padding: 1px 7px; border-radius: 6px; background: rgb(15 19 24 / .85); color: #fff; font-size: .85rem; font-variant-numeric: tabular-nums; }
 #lista-videos li > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; margin-top: 8px; font-size: .92rem; }
 #lista-videos strong { width: 100%; font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
 /* Sem nenhum vídeo, basta o botão do meio. */
 #videos:has(#sem-videos:not([hidden])) #novo-video { display: none; }
 #sem-videos { display: grid; justify-items: center; padding: 48px 24px; text-align: center; }
-#sem-videos svg { width: 220px; margin-bottom: 22px; }
-#sem-videos strong { font: 650 1.3rem/1.3 var(--titulo); }
+#sem-videos svg { width: 32px; height: 32px; margin-bottom: 14px; color: var(--suave); stroke-width: 1.4; }
+#sem-videos strong { font-size: 1.05rem; font-weight: 600; }
 #sem-videos p { margin-bottom: 20px; color: var(--suave); }
 #videos > .nota { margin-top: 28px; }
 
@@ -18,7 +18,7 @@
 .editando { overflow: hidden; }
 #estudio {
   color-scheme: dark;
-  --mesa: #0a1029; --painel: #151e42; --risco: #303c6b; --claro: #b3bddb; --realce: #9aacff;
+  --mesa: #0f1318; --painel: #191e25; --risco: #323a45; --claro: #a9b3c0; --realce: #7ea6ff;
   position: fixed; inset: 0; z-index: 5; display: grid;
   gap: 8px; padding: 8px;
   grid: auto minmax(0, 1fr) auto auto / 204px minmax(0, 1fr) 312px;
@@ -28,20 +28,16 @@
 #estudio ::selection { background: var(--realce); color: var(--texto); }
 #estudio :focus-visible { outline-color: var(--realce); }
 #estudio button { border-color: var(--risco); background: none; color: #fff; }
-#estudio button:hover:not(:disabled) { border-color: var(--claro); background: #24305f; }
+#estudio button:hover:not(:disabled) { border-color: var(--claro); background: #262d37; }
 #estudio button:disabled { opacity: .4; cursor: default; }
 #estudio button.forte { border-color: var(--azul); background: var(--azul); }
-#estudio button.forte:hover:not(:disabled) { border-color: #4f69f2; background: #4f69f2; }
+#estudio button.forte:hover:not(:disabled) { border-color: #2f66e0; background: #2f66e0; }
 #estudio button.discreto { border: 0; background: none; color: var(--claro); }
 #estudio .discreto.perigo:hover { color: #ffb4a8; }
 #estudio svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 
-/* Cada grupo de ferramentas usa a cor que tem na linha do tempo. */
-#estudio-mais svg { width: 24px; height: 24px; padding: 3px; border-radius: 7px; background: var(--grupo, #a9c8ff); color: #10193a; stroke-width: 2; }
-#mais-titulo, #mais-frase, #mais-destaque, #mais-figura { --grupo: #cdb9ff; }
-#mais-legendas { --grupo: #ffd874; }
-#mais-zoom, #mais-seta, #mais-circulo, #mais-desfoque { --grupo: #ffb59e; }
-#mais-musica, #mais-pausas, #mais-voz { --grupo: #9fe3c0; }
+#estudio-mais svg { width: 18px; height: 18px; color: var(--claro); }
+#estudio-mais button:hover svg { color: #fff; }
 
 #estudio-topo { grid-area: topo; display: flex; align-items: center; gap: 10px; padding: 2px 6px; }
 #projeto-nome { width: 260px; min-width: 60px; border-color: transparent; background: none; color: #fff; font-weight: 600; }
@@ -49,10 +45,10 @@
 #estudio-salvo { margin-right: auto; color: var(--claro); font-size: .9rem; }
 .icone { display: inline-grid; place-items: center; width: 38px; height: 38px; padding: 0; }
 
-#estudio-mais { grid-area: mais; overflow-y: auto; padding: 12px 8px; border-radius: 16px; background: var(--painel); scrollbar-width: thin; scrollbar-color: var(--risco) transparent; }
+#estudio-mais { grid-area: mais; overflow-y: auto; padding: 12px 8px; border-radius: 8px; background: var(--painel); scrollbar-width: thin; scrollbar-color: var(--risco) transparent; }
 #estudio-mais h2 { margin: 9px 8px 2px; color: var(--claro); font-size: .9rem; font-weight: 400; }
 #estudio-mais h2:first-child { margin-top: 0; }
-#estudio-mais button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 3px 8px; border: 0; text-align: left; }
+#estudio-mais button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 4px 8px; border: 0; font-weight: 400; text-align: left; }
 
 #cena { grid-area: cena; position: relative; display: grid; place-items: center; min-height: 0; padding: 20px; overflow: hidden; touch-action: none; }
 #palco { max-width: 100%; max-height: 100%; min-height: 0; border-radius: 4px; background: #000; cursor: grab; box-shadow: 0 10px 40px rgb(0 0 0 / .35); }
@@ -65,7 +61,7 @@
 #estudio-aviso { position: absolute; top: 12px; left: 50%; z-index: 2; width: max-content; max-width: calc(100% - 32px); padding: 8px 14px; border-radius: 8px; background: #fcebea; color: var(--erro); transform: translateX(-50%); }
 #estudio-aviso.bom { background: var(--azul-claro); color: var(--texto); }
 #convite { position: absolute; max-width: 480px; max-height: 100%; overflow-y: auto; padding: 20px; text-align: center; }
-#convite h2 { font: 700 1.9rem/1.15 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+#convite h2 { font: 650 1.6rem/1.2 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -.02em; }
 #convite p { margin: 10px 0 20px; color: var(--claro); }
 #convite h3 { margin: 26px 0 10px; font-size: 1rem; font-weight: 600; }
 #convite div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
@@ -73,7 +69,7 @@
 .sem-nada #controles, .sem-nada #trilhas { display: none; }
 .soltando #cena { box-shadow: inset 0 0 0 3px var(--realce); }
 
-#painel { grid-area: painel; overflow-y: auto; padding: 14px 16px 24px; border-radius: 16px; background: var(--painel); }
+#painel { grid-area: painel; overflow-y: auto; padding: 14px 16px 24px; border-radius: 8px; background: var(--painel); }
 #painel header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 14px; }
 #painel h2 { font-size: 1.15rem; }
 .campo { margin-bottom: 16px; }
@@ -110,7 +106,7 @@
 #relogio { min-width: 116px; margin: 0 auto 0 8px; font-variant-numeric: tabular-nums; }
 #relogio span + span { color: var(--claro); }
 
-#trilhas { grid-area: linha; position: relative; max-height: 34vh; min-height: 158px; overflow: auto; padding: 0 14px 12px; border-radius: 16px; background: var(--painel); }
+#trilhas { grid-area: linha; position: relative; max-height: 34vh; min-height: 158px; overflow: auto; padding: 0 14px 12px; border-radius: 8px; background: var(--painel); }
 #conteudo { position: relative; min-width: 100%; }
 #regua { position: sticky; top: 0; z-index: 3; height: 26px; background: var(--painel); cursor: pointer; touch-action: none; }
 #regua span { position: absolute; bottom: 5px; padding-left: 5px; border-left: 1px solid var(--risco); color: var(--claro); font-size: .78rem; line-height: 1; font-variant-numeric: tabular-nums; pointer-events: none; }
@@ -123,18 +119,18 @@
 .bloco.escolhido { z-index: 1; touch-action: none; }
 .bloco.escolhido::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--realce); border-radius: 6px; pointer-events: none; }
 .bloco canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.bloco.texto { height: 26px; background: #cdb9ff; color: var(--texto); line-height: 26px; }
+.bloco.texto { height: 26px; background: #34548f; color: #fff; line-height: 26px; }
 .bloco.texto span { padding: 0 12px; }
-.bloco.texto.legenda { background: #ffd874; }
-.bloco.texto.marca { background: #ffb59e; }
+.bloco.texto.legenda { background: #47515e; }
+.bloco.texto.marca { background: #7d5320; }
 .bloco.fora { opacity: .4; }
-.bloco.trecho { height: 64px; background: #2a366a; box-shadow: inset 0 0 0 1px var(--risco); }
-.bloco.pedido { border: 2px dashed #7f91d8; background: #dfe6ff; color: var(--texto); }
+.bloco.trecho { height: 64px; background: #2a313b; box-shadow: inset 0 0 0 1px var(--risco); }
+.bloco.pedido { border: 1px dashed #7d8896; background: #222932; color: #fff; }
 .bloco.pedido em { position: absolute; left: 14px; bottom: 6px; font-style: normal; font-weight: 600; }
 #estudio .bloco.pedido span { background: none; }
-.bloco.trecho span { position: absolute; top: 5px; left: 11px; padding: 0 6px; border-radius: 5px; background: rgb(10 16 41 / .8); white-space: pre; font-variant-numeric: tabular-nums; }
-.bloco.musica { height: 32px; background: #1c5a50; }
-.bloco.musica span { position: relative; padding: 2px 8px; border-radius: 5px; background: rgb(10 16 41 / .7); line-height: 32px; }
+.bloco.trecho span { position: absolute; top: 5px; left: 11px; padding: 0 6px; border-radius: 5px; background: rgb(15 19 24 / .8); white-space: pre; font-variant-numeric: tabular-nums; }
+.bloco.musica { height: 32px; background: #245244; }
+.bloco.musica span { position: relative; padding: 2px 8px; border-radius: 5px; background: rgb(15 19 24 / .7); line-height: 32px; }
 .levando { z-index: 4; opacity: .8; cursor: grabbing; }
 .ponta { position: absolute; top: 0; bottom: 0; z-index: 2; width: 9px; cursor: ew-resize; touch-action: none; }
 .ponta.esquerda { left: 0; }
@@ -146,14 +142,14 @@
 #agulha { position: absolute; top: 0; bottom: -6px; left: 0; z-index: 4; width: 2px; margin-left: -1px; background: #fff; pointer-events: none; }
 #agulha::before { content: ""; position: absolute; top: 2px; left: -5px; width: 12px; height: 12px; border-radius: 3px 3px 6px 6px; background: #fff; }
 
-#gravando { position: absolute; inset: 0; z-index: 6; display: grid; place-content: center; justify-items: center; gap: 16px; background: rgb(10 16 41 / .94); text-align: center; }
-#gravando video { max-width: min(560px, 90vw); max-height: 50vh; border-radius: 12px; transform: scaleX(-1); }
+#gravando { position: absolute; inset: 0; z-index: 6; display: grid; place-content: center; justify-items: center; gap: 16px; background: rgb(15 19 24 / .94); text-align: center; }
+#gravando video { max-width: min(560px, 90vw); max-height: 50vh; border-radius: 8px; transform: scaleX(-1); }
 #gravando strong { font-size: 2.4rem; font-variant-numeric: tabular-nums; }
 #gravando p { max-width: 40ch; color: var(--claro); }
 
 /* Janelas do estúdio */
 progress { width: 100%; height: 12px; margin: 18px 0 8px; accent-color: var(--azul); }
-#gerado video { display: block; width: 100%; max-height: 46vh; margin: 14px 0 8px; border-radius: 10px; background: #10193a; }
+#gerado video { display: block; width: 100%; max-height: 46vh; margin: 14px 0 8px; border-radius: 10px; background: #16202e; }
 #janela-gerar p, #janela-legendas p, #janela-pausas p { color: var(--suave); }
 #janela-legendas { width: min(560px, calc(100vw - 32px)); }
 #janela-legendas textarea { min-height: 190px; margin: 14px 0 6px; }
@@ -164,7 +160,7 @@ progress { width: 100%; height: 12px; margin: 18px 0 8px; accent-color: var(--az
 #janela-legendas h3 + textarea { min-height: 120px; margin-top: 8px; }
 #janela-capa { width: min(680px, calc(100vw - 32px)); }
 #capa-partes { display: grid; grid-template-columns: minmax(0, 250px) minmax(0, 1fr); gap: 24px; margin: 16px 0; }
-#capa-tela { width: 100%; max-height: 52vh; object-fit: contain; border-radius: 10px; background: #10193a; }
+#capa-tela { width: 100%; max-height: 52vh; object-fit: contain; border-radius: 10px; background: #16202e; }
 #capa-partes label { display: block; margin-bottom: 6px; }
 #capa-partes input:not([type=radio]) { width: 100%; margin-bottom: 18px; accent-color: var(--azul); }
 #capa-partes [type=range] { padding: 0; }

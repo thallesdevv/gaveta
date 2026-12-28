@@ -16,12 +16,11 @@ const MODELOS = [
     "[O erro que muita gente comete]\n\nEu também fazia isso, até [o que mudou].\n\nAgora faço assim:\n\n[A dica, com um exemplo]\n\nVocê faz de outro jeito?"],
 ];
 
-// O desenho de cada modelo mostra a forma do post.
-const FORMAS = [
-  '<path d="M20 20v24" class="cursor"/>',
-  '<path d="M20 20h56"/><circle cx="23" cy="36" r="3"/><path d="M33 36h38"/><circle cx="23" cy="48" r="3"/><path d="M33 48h44"/><circle cx="23" cy="60" r="3"/><path d="M33 60h30"/>',
-  '<path d="M20 20h44"/><rect x="18" y="31" width="64" height="24" rx="5"/><path d="M20 66h36"/>',
-  '<path d="M20 22h34" class="riscado"/><path d="M20 40l6 6 11-13"/><path d="M46 40h32M46 52h22"/>',
+const ICONES = [
+  '<path d="M7 3h7l4 4v14H7zM14 3v4h4"/>',
+  '<path d="M9 6h11M9 12h11M9 18h11M4 6h.1M4 12h.1M4 18h.1"/>',
+  '<path d="M12 3l8 4.500v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9"/>',
+  '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 1 3.500 10.900c-.6.500-.9 1-.9 1.600H9.400c0-.6-.3-1.100-.9-1.600A6 6 0 0 1 12 3z"/>',
 ];
 const ETAPAS = { ideia: ["Ideias", "Ideia"], rascunho: ["Rascunhos", "Rascunho"], agendado: ["Agendados", "Agendado"], publicado: ["Publicados", "Publicado"] };
 const TELAS = ["vazio", "editor", "videos", "calendario", "resultados"];
@@ -131,17 +130,16 @@ const ORDEM = {
 const daEtapa = etapa => etapa === "ideia" ? ideias : posts.filter(p => p.situacao === etapa).sort(ORDEM[etapa]);
 const parte = (nome, classe, texto = "") => Object.assign(document.createElement(nome), { className: classe, textContent: texto });
 
-// A tela inicial: um armário com uma gaveta por etapa, e as fichas da gaveta aberta.
+// A tela inicial: quantos posts há em cada etapa e os posts da etapa escolhida.
 function mostrarInicio() {
   const hora = new Date().getHours(), nome = perfil.nome?.trim().split(" ")[0];
   $("saudacao").textContent = `${hora < 5 || hora >= 18 ? "Boa noite" : hora < 12 ? "Bom dia" : "Boa tarde"}${nome ? `, ${nome}` : ""}`;
   $("armario").replaceChildren(...Object.entries(ETAPAS).map(([etapa, [plural]]) => {
-    const itens = daEtapa(etapa), gaveta = parte("button", "gaveta"), frente = parte("span", "frente");
+    const itens = daEtapa(etapa), gaveta = parte("button", "gaveta"), nome = parte("span", "nome", plural);
     gaveta.dataset.situacao = etapa;
     gaveta.ariaPressed = etapa === aba;
-    frente.append(parte("strong", "", plural), parte("i", "puxador"), parte("b", "", itens.length));
-    if (itens.length) gaveta.append(parte("span", "papel", etapa === "ideia" ? itens[0].texto : titulo(itens[0])));
-    gaveta.append(frente);
+    nome.prepend(parte("i", ""));
+    gaveta.append(nome, parte("b", "", itens.length));
     gaveta.onclick = () => { aba = etapa; mostrarLista(); $("armario").querySelector(`[data-situacao=${etapa}]`).focus({ preventScroll: true }); };
     return gaveta;
   }));
@@ -491,12 +489,12 @@ async function entrar(post) {
   $("texto").focus();
 }
 
-const desenho = formas => `<svg viewBox="0 0 100 84" aria-hidden="true">${formas}</svg>`;
+const icone = formas => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${formas}</svg>`;
 for (const [i, [nome, descricao, texto]] of MODELOS.entries()) {
   const botao = document.createElement("button"), forte = document.createElement("strong"), linha = document.createElement("span");
   forte.textContent = nome;
   linha.textContent = descricao;
-  botao.innerHTML = desenho(FORMAS[i]);
+  botao.innerHTML = icone(ICONES[i]);
   botao.append(forte, linha);
   botao.onclick = tentar(() => criar(texto));
   $("modelos").append(botao);
@@ -505,7 +503,7 @@ for (const [i, [nome, descricao, texto]] of MODELOS.entries()) {
 const comVideo = botao("", async () => (await estudio()).criarProjeto(), "com-video"), nomeVideo = document.createElement("strong"), linhaVideo = document.createElement("span");
 nomeVideo.textContent = "Vídeo";
 linhaVideo.textContent = "Corte, legende e poste.";
-comVideo.innerHTML = desenho('<rect x="18" y="16" width="64" height="38" rx="6"/><path d="M45 28v14l12-7z"/><path d="M18 66h22M46 66h36"/>');
+comVideo.innerHTML = icone('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.500v5l4.500-2.500z"/>');
 comVideo.append(nomeVideo, linhaVideo);
 $("modelos").append(comVideo);
 
@@ -516,7 +514,7 @@ const novoPost = tentar(async () => {
   await abrir(vazio.id);
   $("texto").focus();
 });
-$("novo").onclick = $("escrever-agora").onclick = novoPost;
+$("novo").onclick = novoPost;
 $("video-agora").onclick = $("primeiro-video").onclick = tentar(async () => (await estudio()).criarProjeto());
 $("abrir-inicio").onclick = tentar(async () => { await abrir(null); lembrar(); });
 for (const botao of $("abas").children) botao.onclick = () => { aba = botao.dataset.situacao; mostrarLista(); };

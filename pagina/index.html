@@ -15,15 +15,15 @@
 <meta property="og:image:height" content="630">
 <meta property="og:locale" content="pt_BR">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#10193a">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%2310193a'/><rect x='6' y='6' width='20' height='5.500' rx='2' fill='%23ffd874'/><rect x='6' y='13.250' width='20' height='5.500' rx='2' fill='%23a9c8ff'/><rect x='6' y='20.500' width='20' height='5.500' rx='2' fill='%23cdb9ff'/></svg>">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2316202e'/><path d='M8 8.500h16v15H8zM8 16h16M14 12.200h4M14 19.800h4' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>">
 <link rel="stylesheet" href="/estilo.css">
 <link rel="stylesheet" href="/estudio.css">
 </head>
 <body>
 <aside>
   <header>
-    <svg id="marca" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="3" width="28" height="26" rx="7" fill="#fff"/><rect x="6" y="7" width="20" height="5" rx="2" fill="#ffd874"/><rect x="6" y="13.500" width="20" height="5" rx="2" fill="#a9c8ff"/><rect x="6" y="20" width="20" height="5" rx="2" fill="#cdb9ff"/></svg>
+    <svg class="marca" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#16202e"/><path d="M8 8.500h16v15H8zM8 16h16M14 12.200h4M14 19.800h4" fill="none" stroke="#fff" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"/></svg>
     <h1>Gaveta</h1>
     <button class="forte" id="novo"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Novo post</button>
     <button id="menu" aria-expanded="false">Menu</button>
@@ -61,22 +61,22 @@
   <button id="na-hora" hidden></button>
 
   <section id="vazio" hidden>
-    <div id="abertura">
+    <div id="abertura" class="cabeca">
       <div>
-        <p id="saudacao"></p>
-        <h2>O que você quer contar hoje?</h2>
-        <p>Guarde ideias, escreva com calma e publique na hora certa.</p>
-        <div class="acoes">
-          <button class="forte" id="escrever-agora">Escrever um post</button>
-          <button id="video-agora">Criar um vídeo</button>
-        </div>
+        <h2 id="saudacao"></h2>
+        <p>Acompanhe seus posts e escreva o próximo.</p>
       </div>
-      <div id="armario" role="group" aria-label="Suas gavetas"></div>
+      <div class="acoes">
+        <button id="video-agora">Criar vídeo</button>
+      </div>
     </div>
-    <h3>Comece por um modelo</h3>
+    <div id="armario" role="group" aria-label="Situação dos posts"></div>
+    <div id="posts-da-etapa" class="cartao">
+      <h3 id="nome-gaveta"></h3>
+      <ul id="fichas"></ul>
+    </div>
+    <h3>Começar com um modelo</h3>
     <div id="modelos"></div>
-    <div class="linha titulo-gaveta"><h3 id="nome-gaveta"></h3></div>
-    <ul id="fichas"></ul>
     <p class="nota" id="onde">Tudo fica salvo só neste computador.</p>
   </section>
 
@@ -151,7 +151,7 @@
       <input type="file" id="arquivo-video" accept=".gaveta-video" hidden>
     </div></div>
     <div id="sem-videos" class="cartao">
-      <svg viewBox="0 0 220 120" aria-hidden="true"><rect x="60" y="8" width="100" height="74" rx="12" fill="#cdb9ff"/><path d="M100 30v30l27-15z" fill="#10193a"/><rect x="14" y="94" width="62" height="18" rx="6" fill="#ffd874"/><rect x="80" y="94" width="78" height="18" rx="6" fill="#a9c8ff"/><rect x="162" y="94" width="44" height="18" rx="6" fill="#9fe3c0"/></svg>
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.500v5l4.500-2.500z"/></svg>
       <strong>Seu primeiro vídeo começa aqui</strong>
       <p>Grave a tela ou a câmera, ou abra um arquivo do computador.</p>
       <button class="forte" id="primeiro-video">Começar um vídeo</button>
@@ -411,11 +411,10 @@
   <div class="acoes"><button class="forte" id="ajuda-fechar">Entendi</button></div>
 </dialog>
 
-<button id="chamar" aria-label="Tirar uma dúvida" title="Tirar uma dúvida" aria-expanded="false"><svg class="cara" viewBox="0 0 64 64" aria-hidden="true"><rect x="4" y="6" width="56" height="52" rx="14" fill="#fff"/><rect x="11" y="13" width="42" height="17" rx="5" fill="#ffd874"/><rect x="11" y="33" width="42" height="18" rx="5" fill="#a9c8ff"/><g class="olhos" fill="#10193a"><circle cx="24" cy="21.500" r="3.200"/><circle cx="40" cy="21.500" r="3.200"/></g><rect class="boca" x="24" y="39" width="16" height="5" rx="2.500" fill="#10193a"/></svg></button>
-<section id="ajudante" aria-label="Ajudante" hidden>
+<button id="chamar" aria-expanded="false"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.500 9.500a2.500 2.500 0 1 1 3.600 2.200c-.8.4-1.100.9-1.100 1.800M12 16.500v.1"/></svg>Ajuda</button>
+<section id="ajudante" aria-label="Ajuda" hidden>
   <header>
-    <svg class="cara" viewBox="0 0 64 64" aria-hidden="true"><rect x="4" y="6" width="56" height="52" rx="14" fill="#fff"/><rect x="11" y="13" width="42" height="17" rx="5" fill="#ffd874"/><rect x="11" y="33" width="42" height="18" rx="5" fill="#a9c8ff"/><g class="olhos" fill="#10193a"><circle cx="24" cy="21.500" r="3.200"/><circle cx="40" cy="21.500" r="3.200"/></g><rect class="boca" x="24" y="39" width="16" height="5" rx="2.500" fill="#10193a"/></svg>
-    <h2>Tire sua dúvida</h2>
+    <h2>Ajuda</h2>
     <button id="ajudante-voz" aria-pressed="false" aria-label="Ler as respostas em voz alta" title="Ler as respostas em voz alta" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h4l5 4v-13l-5 4zM16.500 9a4.500 4.500 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/></svg></button>
     <button id="ajudante-fechar" aria-label="Fechar" title="Fechar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </header>
@@ -428,18 +427,14 @@
 </section>
 
 <dialog id="vindas" aria-labelledby="vindas-titulo">
-  <div id="vindas-topo">
-    <svg class="cara" viewBox="0 0 64 64" aria-hidden="true"><rect x="4" y="6" width="56" height="52" rx="14" fill="#fff"/><rect x="11" y="13" width="42" height="17" rx="5" fill="#ffd874"/><rect x="11" y="33" width="42" height="18" rx="5" fill="#a9c8ff"/><g class="olhos" fill="#10193a"><circle cx="24" cy="21.500" r="3.200"/><circle cx="40" cy="21.500" r="3.200"/></g><rect class="boca" x="24" y="39" width="16" height="5" rx="2.500" fill="#10193a"/></svg>
-    <div>
-      <h2 id="vindas-titulo">Boas-vindas ao Gaveta</h2>
-      <p>Cuide dos seus posts do LinkedIn do começo ao fim. É grátis e sem cadastro.</p>
-    </div>
-  </div>
+  <svg class="marca" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#16202e"/><path d="M8 8.500h16v15H8zM8 16h16M14 12.200h4M14 19.800h4" fill="none" stroke="#fff" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <h2 id="vindas-titulo">Boas-vindas ao Gaveta</h2>
+  <p>Planeje, escreva e publique no LinkedIn em um só lugar. Grátis e sem cadastro.</p>
   <ul id="vindas-passos">
-    <li data-situacao="ideia"><strong>Guarde ideias.</strong> Uma linha basta para não esquecer.</li>
-    <li data-situacao="rascunho"><strong>Escreva com calma.</strong> Use um modelo e veja a prévia.</li>
-    <li data-situacao="agendado"><strong>Edite vídeos.</strong> Grave, corte e coloque legendas.</li>
-    <li data-situacao="publicado"><strong>Publique na hora certa.</strong> O calendário ajuda no mês.</li>
+    <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><div><strong>Guarde ideias.</strong> Anote na hora e desenvolva depois.</div></li>
+    <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg><div><strong>Escreva com a prévia ao lado.</strong> Veja como o post vai aparecer.</div></li>
+    <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.500v5l4.500-2.500z"/></svg><div><strong>Edite vídeos.</strong> Grave, corte e coloque legendas.</div></li>
+    <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><div><strong>Organize o mês.</strong> Marque as datas e acompanhe os resultados.</div></li>
   </ul>
   <div class="acoes">
     <button class="forte" id="vindas-comecar">Começar</button>

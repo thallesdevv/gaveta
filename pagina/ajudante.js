@@ -9,7 +9,7 @@
     videos: ["Abrir os vídeos", () => irPara("videos")],
     calendario: ["Abrir o calendário", () => irPara("calendario")],
     resultados: ["Abrir os resultados", () => irPara("resultados")],
-    post: ["Escrever um post", () => $("escrever-agora").click()],
+    post: ["Escrever um post", () => $("novo").click()],
     perfil: ["Preencher meu nome", () => $("abrir-perfil").click()],
   };
 
@@ -132,7 +132,7 @@
   window.receber = () => { mostrarVoz(); marcar(-1); $("vindas").showModal(); $("vindas-comecar").focus(); };
   $("vindas-ouvir").onclick = () => {
     if (document.body.classList.contains("falando")) { calar(); return marcar(-1); }
-    falar(["Boas-vindas ao Gaveta! Aqui você cuida dos seus posts do LinkedIn, do começo ao fim.", ...passos.map(p => p.textContent.replace(/\s+/g, " ")), "Se tiver alguma dúvida, é só clicar em mim, no canto da tela."], marcar);
+    falar(["Boas-vindas ao Gaveta. Aqui você planeja, escreve e publica no LinkedIn em um só lugar.", ...passos.map(p => p.textContent.replace(/\s+/g, " ")), "Se tiver alguma dúvida, é só clicar em Ajuda."], marcar);
   };
   $("vindas-comecar").onclick = () => $("vindas").close();
   $("vindas").onclose = () => { calar(); localStorage.setItem("conheceu", "1"); };
@@ -186,7 +186,7 @@
     mostrarVoz();
     $("ajudante").hidden = false;
     $("chamar").ariaExpanded = "true";
-    if (!conversa.children.length) balao("Oi! O que você quer saber?", "gaveta");
+    if (!conversa.children.length) balao("Como podemos ajudar?", "gaveta");
     const daqui = RESPOSTAS.filter(r => r.tela === telaAtual()), resto = RESPOSTAS.filter(r => r.tela === "inicio" && !daqui.includes(r));
     sugerir([...daqui, ...resto].slice(0, 5));
     conversa.scrollTop = conversa.scrollHeight;
