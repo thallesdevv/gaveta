@@ -110,11 +110,11 @@
 #conteudo { position: relative; min-width: 100%; }
 #regua { position: sticky; top: 0; z-index: 3; height: 26px; background: var(--painel); cursor: pointer; touch-action: none; }
 #regua span { position: absolute; bottom: 5px; padding-left: 5px; border-left: 1px solid var(--risco); color: var(--claro); font-size: .78rem; line-height: 1; font-variant-numeric: tabular-nums; pointer-events: none; }
-#trilha-textos, #trilha-trechos, #trilha-musica { position: relative; margin-bottom: 6px; }
+#trilha-textos, #trilha-trechos, #trilha-falas, #trilha-musica { position: relative; margin-bottom: 6px; }
 #trilha-textos p { padding: 3px 8px; border: 1px dashed var(--risco); border-radius: 6px; color: var(--claro); font-size: .85rem; line-height: 20px; pointer-events: none; }
 .sem-nada #trilhas p { visibility: hidden; }
 #trilha-trechos { height: 64px; }
-#trilha-musica { height: 32px; }
+#trilha-falas, #trilha-musica { height: 32px; }
 .bloco { position: absolute; top: 0; overflow: hidden; border-radius: 6px; cursor: grab; touch-action: pan-x; font-size: .82rem; white-space: nowrap; }
 .bloco.escolhido { z-index: 1; touch-action: none; }
 .bloco.escolhido::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--realce); border-radius: 6px; pointer-events: none; }
@@ -129,8 +129,9 @@
 .bloco.pedido em { position: absolute; left: 14px; bottom: 6px; font-style: normal; font-weight: 600; }
 #estudio .bloco.pedido span { background: none; }
 .bloco.trecho span { position: absolute; top: 5px; left: 11px; padding: 0 6px; border-radius: 5px; background: rgb(15 19 24 / .8); white-space: pre; font-variant-numeric: tabular-nums; }
-.bloco.musica { height: 32px; background: #245244; }
-.bloco.musica span { position: relative; padding: 2px 8px; border-radius: 5px; background: rgb(15 19 24 / .7); line-height: 32px; }
+.bloco.musica, .bloco.fala { height: 32px; background: #245244; }
+.bloco.fala { background: #5b3f74; }
+.bloco.musica span, .bloco.fala span { position: relative; padding: 2px 8px; border-radius: 5px; background: rgb(15 19 24 / .7); line-height: 32px; }
 .levando { z-index: 4; opacity: .8; cursor: grabbing; }
 .ponta { position: absolute; top: 0; bottom: 0; z-index: 2; width: 9px; cursor: ew-resize; touch-action: none; }
 .ponta.esquerda { left: 0; }
@@ -151,6 +152,23 @@
 progress { width: 100%; height: 12px; margin: 18px 0 8px; accent-color: var(--azul); }
 #gerado video { display: block; width: 100%; max-height: 46vh; margin: 14px 0 8px; border-radius: 10px; background: #16202e; }
 #janela-gerar p, #janela-legendas p, #janela-pausas p { color: var(--suave); }
+#janela-narracao { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; }
+#janela-narracao p { color: var(--suave); }
+#janela-narracao .nota { font-size: .88rem; }
+#janela-narracao ol p { margin: 0; }
+#janela-narracao label { display: block; margin: 14px 0 6px; }
+#janela-narracao li label { margin-top: 0; }
+#janela-narracao .linha { display: flex; align-items: center; gap: 8px; }
+#janela-narracao textarea { min-height: 130px; }
+#janela-narracao :is(select, input[type=password], audio) { width: 100%; }
+#janela-narracao select { padding: 8px 10px; border: 1px solid #cbd2db; border-radius: 6px; background: #fff; font: inherit; color: inherit; }
+#janela-narracao a { color: var(--azul); }
+#narracao-conectar, #narracao-gerar { margin-top: 14px; }
+#narracao-pronta { display: grid; gap: 10px; justify-items: start; margin-top: 16px; }
+#narracao-aviso { margin-top: 12px; }
+#narracao-aviso:empty { display: none; }
+#janela-narracao #narracao-aviso.falhou { color: #a52a1c; }
+#narracao-ligar:not([hidden]) ~ .acoes #narracao-desligar { display: none; }
 #janela-legendas { width: min(560px, calc(100vw - 32px)); }
 #janela-legendas textarea { min-height: 190px; margin: 14px 0 6px; }
 #legendas-aviso { min-height: 1.5em; }

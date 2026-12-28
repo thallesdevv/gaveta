@@ -37,6 +37,9 @@ de vídeo. No computador, roda em Python puro, sem instalar mais nada.
 - **Legendas automáticas:** ouve a fala e escreve, com o tempo de cada palavra.
 - **Zoom em um ponto, setas e contornos**, para mostrar o detalhe certo.
 - **Esconder** um e-mail ou uma senha que apareceu na tela.
+- **Narração:** uma voz do ElevenLabs lê o seu texto, e as legendas saem junto, no
+  tempo certo. Cada pessoa usa a própria conta, e a chave fica só no navegador dela.
+  Também dá para abrir um áudio pronto.
 - **Melhorar a voz:** diminui o ruído de fundo e iguala o volume.
 - **Capa:** escolhe um momento, põe um título e abre o vídeo com ele.
 - **Textos e legendas**, com estilos e entradas. As legendas também podem vir de um
@@ -51,7 +54,8 @@ de vídeo. No computador, roda em Python puro, sem instalar mais nada.
 - **Gerar um MP4** e colocar direto no post.
 
 Tudo acontece no navegador, com WebCodecs, sem enviar o vídeo para nenhum
-servidor. Só a legenda automática usa bibliotecas, que ficam em
+servidor. A exceção é o texto da narração, que vai para o ElevenLabs quando você
+usa essa função. Só a legenda automática usa bibliotecas, que ficam em
 [pagina/voz](pagina/voz) com as licenças. No primeiro uso, ela baixa do Hugging Face
 um modelo de voz de cerca de 80 MB, o Whisper Base. O som não sai do aparelho.
 

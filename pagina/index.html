@@ -245,6 +245,7 @@
     <button id="mais-circulo"><svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="12" rx="9" ry="6"/></svg>Contorno</button>
     <button id="mais-desfoque"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l16 16M9.500 6.500A9 9 0 0 1 21 12a14 14 0 0 1-2.500 3M6 8a14 14 0 0 0-3 4c2 4 5.500 6 9 6 1 0 2-.2 3-.5"/></svg>Esconder</button>
     <h2>Som</h2>
+    <button id="mais-narracao"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11.500a6.500 6.500 0 0 0 13 0M12 18v3"/></svg>Narração</button>
     <button id="mais-musica"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l10-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="16.500" cy="16" r="2.500"/></svg>Música</button>
     <button id="mais-pausas"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6M8 6v12M16 6v12M20 9v6M12 11.500v1"/></svg>Tirar pausas</button>
     <button id="mais-voz"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21"/></svg>Melhorar a voz</button>
@@ -287,6 +288,7 @@
       <div id="regua"></div>
       <div id="trilha-textos"></div>
       <div id="trilha-trechos"></div>
+      <div id="trilha-falas" hidden></div>
       <div id="trilha-musica" hidden></div>
       <i id="encaixe" hidden></i>
       <i id="agulha"></i>
@@ -337,6 +339,41 @@
     <button class="discreto" id="legendas-fechar">Fechar</button>
   </div>
   <input type="file" id="escolher-srt" accept=".srt,.vtt" hidden>
+</dialog>
+
+<dialog id="janela-narracao" aria-labelledby="narracao-titulo">
+  <h2 id="narracao-titulo">Narração</h2>
+  <form id="narracao-ligar">
+    <p>Escreva um texto e uma voz do ElevenLabs lê no seu vídeo. Para usar, ligue a sua conta. A grátis serve.</p>
+    <ol>
+      <li><p>Crie ou abra a sua conta em <a href="https://elevenlabs.io/app/settings/api-keys" target="_blank" rel="noopener noreferrer">elevenlabs.io</a>.</p></li>
+      <li><p>Em API Keys, crie uma chave com acesso a Text to Speech, Voices e User.</p></li>
+      <li><label for="narracao-chave">Cole a chave aqui.</label><input type="password" id="narracao-chave" autocomplete="off" spellcheck="false"></li>
+    </ol>
+    <p class="nota">A chave fica só neste navegador e vai direto para o ElevenLabs. Não use em um computador de outra pessoa.</p>
+    <button class="forte" id="narracao-conectar">Ligar conta</button>
+  </form>
+  <div id="narracao-criar" hidden>
+    <label for="narracao-texto">O que a voz vai falar</label>
+    <textarea id="narracao-texto" maxlength="2500" placeholder="Oi, hoje eu vou mostrar como organizo meus posts."></textarea>
+    <label for="narracao-voz">Voz</label>
+    <select id="narracao-voz"></select>
+    <label class="linha"><input type="checkbox" id="narracao-legendas" checked> Criar as legendas com este texto</label>
+    <button class="forte" id="narracao-gerar">Gerar narração</button>
+    <div id="narracao-pronta" hidden>
+      <audio id="narracao-ouvir" controls></audio>
+      <button class="forte" id="narracao-por">Colocar no vídeo</button>
+    </div>
+    <p id="narracao-saldo" class="nota"></p>
+    <p class="nota">O texto é enviado ao ElevenLabs. No plano grátis, o uso não pode ser comercial, e você precisa dar crédito a eles no post.</p>
+  </div>
+  <p id="narracao-aviso" role="status"></p>
+  <div class="acoes">
+    <button id="narracao-arquivo">Já tenho o áudio</button>
+    <button class="discreto" id="narracao-fechar">Fechar</button>
+    <button class="discreto" id="narracao-desligar">Desligar conta</button>
+  </div>
+  <input type="file" id="escolher-narracao" accept="audio/*" hidden>
 </dialog>
 
 <dialog id="janela-pausas" aria-labelledby="pausas-titulo">

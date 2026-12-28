@@ -791,6 +791,22 @@ export async function misturar(projeto, arquivos) {
     }
     comeco += duracao;
   }
+  // A narração tem faixa própria e entra por cima do som dos vídeos.
+  for (const fala of projeto.falas ?? []) {
+    const buffer = fala.volume > 0 && fala.de < total ? await som(fala.arquivo) : null;
+    if (!buffer) continue;
+    const fonte = contexto.createBufferSource(), volume = contexto.createGain(), canal = buffer.getChannelData(0);
+    for (let i = 0; i < canal.length; i += 8) {
+      const k = Math.floor((fala.de + i / TAXA) * 20);
+      if (k >= voz.length) break;
+      voz[k] = Math.max(voz[k], Math.abs(canal[i]) * fala.volume);
+    }
+    volume.gain.value = fala.volume;
+    fonte.buffer = buffer;
+    fonte.connect(volume).connect(contexto.destination);
+    fonte.start(fala.de);
+    tem = true;
+  }
   const musica = projeto.musica && projeto.musica.volume > 0 ? await som(projeto.musica.arquivo) : null;
   if (musica) {
     const fonte = contexto.createBufferSource(), volume = contexto.createGain();

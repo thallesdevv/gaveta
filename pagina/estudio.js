@@ -5,6 +5,7 @@ import {
   CAMERA, FALANDO, FORMATOS, MUSICA_BAIXA, QPS, Cancelado, abrirImagem, acharFalas, centroDoZoom, decodificarSom, desenhar, duracaoDe, duracaoTotal, fotografar, gerar,
   localizar, medirCamera, medirTexto, passagem, podeGerar, somDaFala, somDoArquivo, textoVisivel, zoomEm,
 } from "/filme.js";
+import { buscarSaldo, buscarVozes, esquecerChave, ligarConta, narrar, temChave } from "/narracao.js";
 
 const $ = id => document.getElementById(id);
 const MINIMO = .2, ALTURA_TIRA = 56, MAXIMO = 15 * 60;
@@ -57,7 +58,9 @@ let tempo = 0, tocando = false, ativo = null, ultimo = 0, escala = 60;
 let pesoMusica = 1, falouAte = 0;
 let passado = [], ponto = 0, esperaSalvar = 0, geracao = null, pronto = null;
 const arquivos = new Map(), videos = new Map();
-const musica = Object.assign(new Audio(), { loop: true }), vozLimpa = new Audio();
+const musica = Object.assign(new Audio(), { loop: true }), vozLimpa = new Audio(), narradores = new Map();
+// Projetos antigos não têm narração.
+const falas = () => projeto.falas ?? [];
 
 /* Banco de projetos */
 
@@ -89,7 +92,7 @@ async function loja(nome, acao) {
   return resultado;
 }
 
-const usados = p => new Set([...p.trechos.flatMap(t => [t.arquivo, t.camera?.arquivo]), ...p.textos.map(t => t.arquivo), p.musica?.arquivo].filter(Boolean));
+const usados = p => new Set([...p.trechos.flatMap(t => [t.arquivo, t.camera?.arquivo]), ...p.textos.map(t => t.arquivo), ...(p.falas ?? []).map(f => f.arquivo), p.musica?.arquivo].filter(Boolean));
 
 async function limparArquivos(projetos) {
   const emUso = new Set(projetos.flatMap(r => [...usados(r.projeto)])), ontem = Date.now() - 86400000;
@@ -225,6 +228,7 @@ async function abrirProjeto(id) {
   const antes = projeto.trechos.length;
   projeto.trechos = projeto.trechos.filter(t => t.tipo === "cor" || arquivos.has(t.arquivo));
   projeto.textos = projeto.textos.filter(t => !t.arquivo || arquivos.has(t.arquivo));
+  projeto.falas = falas().filter(f => arquivos.has(f.arquivo));
   for (const trecho of projeto.trechos) {
     trecho.transicao ??= trecho.suave ? "escurecer" : "nenhuma";
     if (trecho.camera && !arquivos.has(trecho.camera.arquivo)) delete trecho.camera;
@@ -250,7 +254,8 @@ async function fechar() {
   document.body.classList.remove("editando");
   for (const el of videos.values()) soltarVideo(el);
   videos.clear();
-  for (const som of [musica, vozLimpa]) som.removeAttribute("src");
+  for (const som of [musica, vozLimpa, ...narradores.values()]) som.removeAttribute("src");
+  narradores.clear();
   for (const arquivo of arquivos.values()) for (const url of [arquivo.url, arquivo.voz?.url]) if (url) URL.revokeObjectURL(url);
   arquivos.clear();
   registro = projeto = null;
@@ -292,7 +297,8 @@ export function acertarTextos(antes, agora, origem = new Map()) {
   const levar = (p, t) => p.novoDe + (t - p.de) / (p.ate - p.de) * (p.novoAte - p.novoDe);
   agora.textos = agora.textos.filter(texto => {
     const antigo = antes.textos.find(t => t.id === texto.id);
-    if (texto.tudo || !antigo || antigo.de !== texto.de || antigo.ate !== texto.ate) return true;
+    // As legendas da narração acompanham a narração, que não muda com os cortes.
+    if (texto.tudo || texto.fala || !antigo || antigo.de !== texto.de || antigo.ate !== texto.ate) return true;
     const { de, ate } = texto;
     if (de >= fim - 1e-3) { Object.assign(texto, { de: Math.max(0, de + diferenca), ate: Math.max(0, de + diferenca) + ate - de }); return true; }
     let i = pedacos.findIndex(p => p.ate > de + 1e-3 && p.de < ate - 1e-3);
@@ -624,6 +630,7 @@ function pausar() {
   for (const el of videos.values()) el.pause();
   musica.pause();
   vozLimpa.pause();
+  for (const som of narradores.values()) som.pause();
   mostrarTocando();
   buscar(tempo);
 }
@@ -631,6 +638,24 @@ function pausar() {
 function mostrarTocando() {
   $("tocar").classList.toggle("tocando", tocando);
   $("tocar").ariaLabel = $("tocar").title = tocando ? "Pausar (espaço)" : "Tocar (espaço)";
+}
+
+const duraFala = fala => arquivos.get(fala.arquivo).duracao;
+
+// Toca cada narração na hora dela e devolve a altura da voz neste momento.
+function tocarFalas() {
+  let nivel = 0;
+  for (const fala of falas()) {
+    const arquivo = arquivos.get(fala.arquivo), dentro = tempo - fala.de;
+    let som = narradores.get(fala.id);
+    if (dentro < 0 || dentro >= arquivo.duracao - .02 || !fala.volume) { som?.pause(); continue; }
+    if (!som) narradores.set(fala.id, som = new Audio(enderecoDe(arquivo)));
+    som.volume = fala.volume;
+    if (!som.seeking && Math.abs(som.currentTime - dentro) > .15) som.currentTime = dentro;
+    if (som.paused) som.play().catch(() => {});
+    nivel = Math.max(nivel, (arquivo.onda?.[Math.floor(dentro * 50)] ?? 0) * fala.volume);
+  }
+  return nivel;
 }
 
 function passo(agora) {
@@ -674,8 +699,9 @@ function passo(agora) {
     const seguinte = projeto.trechos[indice + 1];
     if (seguinte?.tipo === "video") { const el = videoDe(seguinte); if (Math.abs(el.currentTime - seguinte.inicio) > .05) el.currentTime = seguinte.inicio; }
   }
+  const narrando = tocarFalas();
   if (projeto.musica?.abaixar) {
-    const nivel = trecho.tipo === "video" ? (arquivos.get(trecho.arquivo).onda?.[Math.floor((trecho.inicio + dentro * trecho.velocidade) * 50)] ?? 0) * trecho.volume : 0;
+    const nivel = Math.max(narrando, trecho.tipo === "video" ? (arquivos.get(trecho.arquivo).onda?.[Math.floor((trecho.inicio + dentro * trecho.velocidade) * 50)] ?? 0) * trecho.volume : 0);
     if (nivel > FALANDO) falouAte = agora + 400;
     const alvo = agora < falouAte ? MUSICA_BAIXA : 1;
     pesoMusica += (alvo - pesoMusica) * Math.min(1, andou * (alvo < pesoMusica ? 10 : 2.5));
@@ -700,6 +726,7 @@ const comecoDe = trecho => projeto.trechos.slice(0, projeto.trechos.indexOf(trec
 function pegar() {
   if (!escolhido) return null;
   if (escolhido.tipo === "musica") return projeto.musica;
+  if (escolhido.tipo === "fala") return falas().find(f => f.id === escolhido.id) ?? null;
   if (escolhido.tipo === "camera") return projeto.trechos.some(t => t.camera) ? projeto.camera : null;
   return projeto[escolhido.tipo === "texto" ? "textos" : "trechos"].find(i => i.id === escolhido.id) ?? null;
 }
@@ -818,7 +845,7 @@ function aumentarItem(evento) {
 
 /* Linha do tempo */
 
-const larguraTotal = () => Math.max(duracaoTotal(projeto), ...projeto.textos.map(t => t.tudo ? 0 : t.ate), 1);
+const larguraTotal = () => Math.max(duracaoTotal(projeto), ...projeto.textos.map(t => t.tudo ? 0 : t.ate), ...falas().map(f => f.de + duraFala(f)), 1);
 
 function ajustarZoom() {
   // A linha do tempo fica escondida enquanto não há nada, e sem largura.
@@ -907,6 +934,15 @@ function mostrarLinha() {
     return el;
   }));
 
+  $("trilha-falas").hidden = !falas().length;
+  $("trilha-falas").replaceChildren(...falas().map(fala => {
+    const el = bloco("fala", fala, fala.de, fala.de + duraFala(fala), "Narração");
+    el.classList.toggle("fora", fala.de >= total);
+    el.append(document.createElement("canvas"), elemento("span", "", fala.texto || arquivos.get(fala.arquivo).nome));
+    el.onpointerdown = e => moverFala(e, fala);
+    return el;
+  }));
+
   $("trilha-musica").hidden = !projeto.musica;
   if (projeto.musica) {
     const el = bloco("musica", {}, 0, Math.max(total, 1), "Música");
@@ -921,16 +957,17 @@ function mostrarLinha() {
 function desenharTiras(so) {
   if (!projeto) return;
   for (const trecho of projeto.trechos) if (trecho.arquivo && (!so || trecho.arquivo === so)) desenharTira($("trilha-trechos").querySelector(`[data-id="${trecho.id}"] canvas`), arquivos.get(trecho.arquivo), trecho);
+  for (const fala of falas()) if (!so || fala.arquivo === so) desenharTira($("trilha-falas").querySelector(`[data-id="${fala.id}"] canvas`), arquivos.get(fala.arquivo), null, 0);
   if (projeto.musica && (!so || projeto.musica.arquivo === so)) desenharTira($("trilha-musica").querySelector("canvas"), arquivos.get(projeto.musica.arquivo));
 }
 
-function desenharTira(tela, arquivo, trecho) {
+function desenharTira(tela, arquivo, trecho, inicio = projeto.musica?.inicio ?? 0) {
   if (!tela) return;
   const l = tela.parentElement.clientWidth, a = tela.parentElement.clientHeight, reduz = Math.min(1, 6000 / l);
   Object.assign(tela, { width: Math.max(1, Math.round(l * reduz)), height: a });
   const ctx = tela.getContext("2d");
   ctx.scale(reduz, 1);
-  const momento = x => trecho ? trecho.inicio + x / escala * trecho.velocidade : ((projeto.musica.inicio ?? 0) + x / escala) % arquivo.duracao;
+  const momento = x => trecho ? trecho.inicio + x / escala * trecho.velocidade : (inicio + x / escala) % arquivo.duracao;
   if (arquivo.tiras?.length) {
     const { l: tl, a: ta } = arquivo.tiras[0], largura = Math.max(a * tl / ta, 24);
     for (let x = 0; x < l; x += largura) {
@@ -965,6 +1002,28 @@ function moverTexto(evento, texto) {
     if (moveu && !tudo) return registrar();
     // Mostra o texto escolhido, se ele não estiver na tela.
     if (!textoVisivel(texto, tempo)) buscar(texto.de + Math.min(.35, (texto.ate - texto.de) / 2));
+    mostrarTudo();
+  });
+}
+
+// As legendas criadas com a narração andam junto com ela.
+function levarFala(fala, de) {
+  const anda = de - fala.de;
+  fala.de = de;
+  for (const texto of projeto.textos) if (texto.fala === fala.id && !texto.tudo) Object.assign(texto, { de: texto.de + anda, ate: texto.ate + anda });
+}
+
+function moverFala(evento, fala) {
+  pausar();
+  const { de } = fala, dura = duraFala(fala);
+  escolhido = { tipo: "fala", id: fala.id };
+  arrastar(evento, dx => {
+    const inicio = Math.max(0, de + dx / escala), grudou = grudar(inicio);
+    levarFala(fala, grudou !== inicio ? grudou : Math.max(0, grudar(inicio + dura) - dura));
+    moverBloco(fala.id, fala.de, fala.de + dura);
+  }, moveu => {
+    if (moveu) return registrar();
+    if (tempo < fala.de || tempo > fala.de + dura) buscar(fala.de);
     mostrarTudo();
   });
 }
@@ -1080,6 +1139,10 @@ function excluir() {
   if (!item) return;
   pausar();
   if (escolhido.tipo === "musica") projeto.musica = null;
+  else if (escolhido.tipo === "fala") {
+    projeto.falas = falas().filter(f => f !== item);
+    projeto.textos = projeto.textos.filter(t => t.fala !== item.id);
+  }
   else if (escolhido.tipo === "camera") for (const trecho of projeto.trechos) delete trecho.camera;
   else if (escolhido.tipo === "texto") projeto.textos = projeto.textos.filter(t => t !== item);
   else projeto.trechos = projeto.trechos.filter(t => t !== item);
@@ -1090,7 +1153,7 @@ function excluir() {
 
 function duplicar() {
   const item = pegar();
-  if (!item || ["musica", "camera"].includes(escolhido.tipo)) return;
+  if (!item || ["musica", "camera", "fala"].includes(escolhido.tipo)) return;
   pausar();
   const copia = { ...structuredClone(item), id: crypto.randomUUID() };
   if (escolhido.tipo === "texto") {
@@ -1219,6 +1282,11 @@ function porLegendas(lista) {
 // Onde há fala na linha do tempo, somando todos os trechos com som.
 function falasDaLinha() {
   let comeco = 0;
+  const narradas = falas().flatMap(fala => {
+    const { onda, duracao } = arquivos.get(fala.arquivo);
+    return onda && fala.volume ? acharFalas(onda, 0, duracao, .35).map(f => ({ de: fala.de + f.de, ate: fala.de + f.ate })) : [];
+  });
+  if (narradas.length) return narradas.sort((a, b) => a.de - b.de);
   return projeto.trechos.flatMap(trecho => {
     const inicio = comeco, onda = arquivos.get(trecho.arquivo)?.onda;
     comeco += duracaoDe(trecho);
@@ -1327,6 +1395,115 @@ async function ouvirLegendas() {
   } finally {
     if (ouvinte === meu) pararDeOuvir(); else meu.terminate();
   }
+}
+
+/* Narração */
+
+let vozes = [], narrado = null, trocando = null;
+
+const dizerNarracao = (texto, erro = false) => { $("narracao-aviso").textContent = texto; $("narracao-aviso").classList.toggle("falhou", erro); };
+
+function mostrarSaldo() {
+  $("narracao-saldo").textContent = "";
+  return buscarSaldo().then(saldo => {
+    if (saldo) $("narracao-saldo").textContent = `Restam ${saldo.resta.toLocaleString("pt-BR")} de ${saldo.total.toLocaleString("pt-BR")} créditos neste mês.`;
+  });
+}
+
+function mostrarVozes(lista) {
+  const antes = $("narracao-voz").value || localStorage.getItem("voz-elevenlabs"), grupo = (rotulo, dela) => {
+    const el = Object.assign(document.createElement("optgroup"), { label: rotulo });
+    el.append(...dela.map(v => new Option(v.genero ? `${v.nome} (${v.genero})` : v.nome, v.id)));
+    return el;
+  };
+  vozes = lista;
+  $("narracao-voz").replaceChildren(...[["Em português", vozes.filter(v => v.portugues)], ["Outras, podem ter sotaque", vozes.filter(v => !v.portugues)]].filter(([, dela]) => dela.length).map(([rotulo, dela]) => grupo(rotulo, dela)));
+  if (vozes.some(v => v.id === antes)) $("narracao-voz").value = antes;
+  $("narracao-ligar").hidden = true;
+  $("narracao-criar").hidden = false;
+  $("narracao-gerar").disabled = !vozes.length;
+  dizerNarracao(vozes.length ? "" : "Sua conta ainda não tem vozes. No ElevenLabs, crie as suas em Voice Design (o plano grátis deixa ter 3) e abra esta janela de novo.");
+  mostrarSaldo();
+}
+
+function esquecerNarrado() {
+  narrado = null;
+  URL.revokeObjectURL($("narracao-ouvir").src);
+  $("narracao-ouvir").removeAttribute("src");
+  $("narracao-pronta").hidden = true;
+  $("narracao-gerar").textContent = "Gerar narração";
+  $("narracao-gerar").classList.add("forte");
+}
+
+async function abrirNarracao(fala = null) {
+  pausar();
+  trocando = fala?.id ?? null;
+  if (fala) $("narracao-texto").value = fala.texto;
+  esquecerNarrado();
+  dizerNarracao("");
+  $("narracao-ligar").hidden = temChave();
+  $("narracao-criar").hidden = !temChave();
+  $("janela-narracao").showModal();
+  if (!temChave()) return;
+  $("narracao-gerar").disabled = true;
+  dizerNarracao("Buscando as suas vozes…");
+  mostrarVozes(await buscarVozes());
+}
+
+async function gerarNarracao() {
+  const texto = $("narracao-texto").value.trim(), voz = vozes.find(v => v.id === $("narracao-voz").value);
+  if (!texto) throw new Error("Escreva o que a voz vai falar.");
+  esquecerNarrado();
+  $("narracao-gerar").disabled = true;
+  dizerNarracao("Gerando a narração…");
+  try {
+    narrado = { ...await narrar(texto, voz), texto, voz: voz.nome };
+    localStorage.setItem("voz-elevenlabs", voz.id);
+    $("narracao-ouvir").src = URL.createObjectURL(narrado.arquivo);
+    $("narracao-pronta").hidden = false;
+    $("narracao-gerar").textContent = "Gerar outra vez";
+    $("narracao-gerar").classList.remove("forte");
+    dizerNarracao("Ouça. Se gostar, coloque no vídeo.");
+    mostrarSaldo();
+  } finally { $("narracao-gerar").disabled = false; }
+}
+
+// Entra na agulha, ou logo depois da narração que já estiver ali.
+async function porNarracao(blob, { texto = "", palavras = [] } = {}) {
+  const dono = registro, arquivo = await guardar(blob, "som");
+  if (registro !== dono) return;
+  const velha = falas().find(f => f.id === trocando);
+  let de = velha?.de ?? (tempo >= duracaoTotal(projeto) - .1 ? 0 : tempo);
+  if (velha) {
+    projeto.falas = falas().filter(f => f !== velha);
+    projeto.textos = projeto.textos.filter(t => t.fala !== velha.id);
+  }
+  for (const f of [...falas()].sort((a, b) => a.de - b.de)) if (de < f.de + duraFala(f) && de + arquivo.duracao > f.de) de = f.de + duraFala(f) + .2;
+  const fala = { id: crypto.randomUUID(), arquivo: arquivo.id, de, volume: velha?.volume ?? 1, texto };
+  projeto.falas = [...falas(), fala];
+  if (palavras.length) {
+    const antiga = projeto.textos.find(t => t.legenda), estilo = antiga ? Object.fromEntries(DO_ESTILO.map(c => [c, antiga[c]])) : {};
+    projeto.textos.push(...legendasDasPalavras(palavras).map(l => novoTexto(LEGENDA, { ...estilo, ...l, de: de + l.de, ate: de + Math.min(l.ate, arquivo.duracao), fala: fala.id })));
+  }
+  escolhido = { tipo: "fala", id: fala.id };
+  $("janela-narracao").close();
+  registrar();
+  buscar(de);
+  const sobra = de + arquivo.duracao - duracaoTotal(projeto);
+  avisar(sobra > .1 ? `A narração passa ${segundos(sobra)} do fim do vídeo. Encurte o texto ou deixe uma cena mais longa.` : "Narração colocada. Arraste na linha do tempo para mudar o momento.", sobra <= .1);
+}
+
+function painelFala(fala) {
+  const sobra = fala.de + duraFala(fala) - duracaoTotal(projeto);
+  const acoes = elemento("div", "opcoes");
+  acoes.append(botao("Começar na agulha", () => { levarFala(fala, tempo); registrar(); }));
+  if (fala.texto) acoes.append(botao("Mudar o texto", () => abrirNarracao(fala).catch(erro => dizerNarracao(erro.message, true))));
+  return ["Narração", [
+    fala.texto && elemento("p", "nota", fala.texto),
+    sobra > .1 && elemento("p", "nota", `Passa ${segundos(sobra)} do fim do vídeo, e essa parte não entra.`),
+    deslizante("Volume", fala.volume, [0, 1, .05], porcento, valor => { fala.volume = valor; }),
+    acoes,
+  ]];
 }
 
 /* Voz melhor */
@@ -1698,6 +1875,7 @@ function mostrarPainel() {
   if (escolhido?.tipo === "texto") [nome, partes] = item.tipo ? painelMarca(item) : item.arquivo ? painelFigura(item) : painelTexto(item);
   else if (escolhido?.tipo === "trecho") [nome, partes] = painelTrecho(item);
   else if (escolhido?.tipo === "camera") [nome, partes] = painelCamera(item);
+  else if (escolhido?.tipo === "fala") [nome, partes] = painelFala(item);
   else if (escolhido?.tipo === "musica") {
     nome = "Música";
     partes = [deslizante("Volume", item.volume, [0, 1, .05], porcento, valor => { item.volume = valor; }),
@@ -1732,8 +1910,8 @@ function mostrarTudo(refazerPainel = true) {
   $("desfazer").disabled = !ponto;
   $("refazer").disabled = ponto === passado.length - 1;
   $("gerar").disabled = $("tocar").disabled = $("dividir").disabled = !tem;
-  for (const id of ["legendas", "pausas", "voz", "capa", ...Object.keys(MARCAS)]) $(`mais-${id}`).disabled = !tem;
-  $("duplicar-item").disabled = !item || ["musica", "camera"].includes(escolhido.tipo);
+  for (const id of ["legendas", "narracao", "pausas", "voz", "capa", ...Object.keys(MARCAS)]) $(`mais-${id}`).disabled = !tem;
+  $("duplicar-item").disabled = !item || ["musica", "camera", "fala"].includes(escolhido.tipo);
   $("excluir-item").disabled = !item;
   mostrarLinha();
   if (refazerPainel) mostrarPainel();
@@ -1918,6 +2096,29 @@ function montarTela() {
   if (!navigator.mediaDevices?.getDisplayMedia) for (const id of ["mais-tela", "convite-tela", "mais-dupla", "convite-dupla"]) $(id).hidden = true;
   ligar("parar-gravacao", () => gravacao?.parar());
   for (const nome of Object.keys(ESTILOS)) ligar(`mais-${nome}`, () => adicionarTexto(ESTILOS[nome]));
+  const naNarracao = acao => async evento => {
+    evento?.preventDefault();
+    try { await acao(); } catch (erro) { dizerNarracao(erro.message, true); }
+  };
+  $("mais-narracao").onclick = naNarracao(() => abrirNarracao());
+  $("narracao-ligar").onsubmit = naNarracao(async () => {
+    const chave = $("narracao-chave").value.trim();
+    if (!chave) throw new Error("Cole a chave primeiro.");
+    $("narracao-conectar").disabled = true;
+    dizerNarracao("Conferindo a chave…");
+    try { mostrarVozes(await ligarConta(chave)); $("narracao-chave").value = ""; } finally { $("narracao-conectar").disabled = false; }
+  });
+  $("narracao-gerar").onclick = naNarracao(gerarNarracao);
+  $("narracao-por").onclick = naNarracao(() => porNarracao(narrado.arquivo, { texto: narrado.texto, palavras: $("narracao-legendas").checked ? narrado.palavras : [] }));
+  $("narracao-desligar").onclick = () => { esquecerChave(); esquecerNarrado(); $("narracao-criar").hidden = true; $("narracao-ligar").hidden = false; dizerNarracao("Conta desligada. A chave foi apagada deste navegador."); };
+  $("narracao-arquivo").onclick = () => $("escolher-narracao").click();
+  $("escolher-narracao").onchange = naNarracao(async () => {
+    const [som] = $("escolher-narracao").files;
+    $("escolher-narracao").value = "";
+    if (som) await porNarracao(som);
+  });
+  $("narracao-fechar").onclick = () => $("janela-narracao").close();
+  $("janela-narracao").onclose = () => $("narracao-ouvir").pause();
   ligar("mais-legendas", () => { pausar(); $("legendas-aviso").textContent = ""; $("janela-legendas").showModal(); });
   ligar("legendas-fechar", () => $("janela-legendas").close());
   const comLegendas = acao => async () => {
@@ -1949,7 +2150,7 @@ function montarTela() {
   $("alca").ondblclick = $("palco").ondblclick = () => $("painel").querySelector("textarea")?.focus();
   $("puxador").onpointerdown = aumentarItem;
   $("regua").onpointerdown = passear;
-  $("trilhas").onpointerdown = evento => { if (["trilhas", "conteudo", "trilha-textos", "trilha-trechos"].includes(evento.target.id)) escolher(null); };
+  $("trilhas").onpointerdown = evento => { if (["trilhas", "conteudo", "trilha-textos", "trilha-trechos", "trilha-falas"].includes(evento.target.id)) escolher(null); };
   $("trilhas").addEventListener("wheel", evento => {
     if (!evento.ctrlKey) return;
     evento.preventDefault();

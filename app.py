@@ -30,6 +30,7 @@ PAGINA = {
     "/estilo.css": ("estilo.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/ajudante.js": ("ajudante.js", "text/javascript; charset=utf-8"),
+    "/narracao.js": ("narracao.js", "text/javascript; charset=utf-8"),
     "/filme.js": ("filme.js", "text/javascript; charset=utf-8"),
     "/estudio.js": ("estudio.js", "text/javascript; charset=utf-8"),
     "/estudio.css": ("estudio.css", "text/css; charset=utf-8"),
@@ -306,7 +307,8 @@ class Pedido(BaseHTTPRequestHandler):
             "Content-Security-Policy",
             "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; "
             "script-src 'self' 'wasm-unsafe-eval'; "
-            "connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co; "
+            "connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co "
+            "https://api.elevenlabs.io; "
             "frame-ancestors 'none'",
         )
         # Isolada, a página pode usar vários núcleos na legenda automática.
