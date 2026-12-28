@@ -29,6 +29,7 @@ export function localizar(projeto, tempo) {
 
 /* Desenho */
 
+const TRANSICAO = .45;
 const suave = x => { x = Math.min(Math.max(x, 0), 1); return x * x * (3 - 2 * x); };
 
 // Um quadro é { imagem, largura, altura, giro }. O giro vem de vídeos de celular.
@@ -42,7 +43,7 @@ function colocar(ctx, { imagem, largura, altura, giro = 0 }, x, y, l, a) {
   ctx.restore();
 }
 
-let miudo, medio;
+let miudo, medio, passada;
 function desfocar(ctx, quadro, L, A) {
   // Reduzir e ampliar desfoca de graça e funciona em todo navegador.
   miudo ??= document.createElement("canvas").getContext("2d");
@@ -65,6 +66,10 @@ function desfocar(ctx, quadro, L, A) {
 }
 
 export function medirTexto(ctx, texto, L, A) {
+  if (texto.arquivo) {
+    const l = texto.tamanho * Math.min(L, A) / 1080, a = texto.forma === "redonda" ? l : l * texto.proporcao;
+    return { tamanho: Math.min(L, A) * .03, x: texto.x * L - l / 2, y: texto.y * A - a / 2, l, a };
+  }
   const tamanho = texto.tamanho * Math.min(L, A) / 1080, limite = L * .88;
   ctx.font = `${texto.fonte === "forte" ? 400 : 700} ${tamanho}px ${FONTES[texto.fonte] ?? FONTES.moderna}`;
   const linhas = [];
@@ -83,12 +88,42 @@ export function medirTexto(ctx, texto, L, A) {
 
 export const textoVisivel = (texto, tempo) => texto.tudo || (tempo >= texto.de - 1e-6 && tempo < texto.ate - 1e-6);
 
-function desenharTexto(ctx, texto, tempo, total, L, A) {
+// Logo ou foto por cima do vídeo.
+function desenharFigura(ctx, item, m, quadro) {
+  const { x, y, l, a } = m;
+  ctx.globalAlpha *= item.opacidade ?? 1;
+  if (item.forma !== "normal") {
+    ctx.beginPath();
+    ctx.roundRect(x, y, l, a, item.forma === "redonda" ? l / 2 : Math.min(l, a) * .12);
+    ctx.clip();
+  }
+  const escala = Math.max(l / quadro.largura, a / quadro.altura), ql = quadro.largura * escala, qa = quadro.altura * escala;
+  ctx.imageSmoothingQuality = "high";
+  colocar(ctx, quadro, x + (l - ql) / 2, y + (a - qa) / 2, ql, qa);
+}
+
+// Qual palavra está sendo dita, pelo tamanho de cada uma.
+export function palavraAtual(palavras, parte) {
+  const pesos = palavras.map(p => p.length + 2);
+  let resta = Math.min(Math.max(parte, 0), .9999) * pesos.reduce((a, b) => a + b, 0);
+  return pesos.findIndex(peso => (resta -= peso) < 0);
+}
+
+function desenharTexto(ctx, texto, tempo, total, L, A, figura) {
   const m = medirTexto(ctx, texto, L, A), de = texto.tudo ? 0 : texto.de, ate = texto.tudo ? total : texto.ate;
-  const entrada = texto.animacao === "nenhuma" ? 1 : suave((tempo - de) / .3), saida = texto.animacao === "nenhuma" || texto.tudo ? 1 : suave((ate - tempo) / .2);
+  const parado = texto.animacao === "nenhuma" || texto.animacao === "palavra";
+  const entrada = parado ? 1 : suave((tempo - de) / .3), saida = parado || texto.tudo ? 1 : suave((ate - tempo) / .2);
   ctx.save();
   ctx.globalAlpha = Math.min(entrada, saida);
   if (texto.animacao === "subir") ctx.translate(0, (1 - entrada) * m.tamanho * .6);
+  if (texto.arquivo) {
+    const quadro = figura(texto.arquivo);
+    if (quadro) desenharFigura(ctx, texto, m, quadro);
+    ctx.restore();
+    return;
+  }
+  const palavras = m.linhas.map(linha => linha.split(" "));
+  let atual = texto.animacao === "palavra" ? palavraAtual(palavras.flat(), (tempo - de) / (ate - de)) : -1;
   let restam = texto.animacao === "digitar" ? Math.floor((tempo - de) * 28) : Infinity;
   if (texto.animacao === "digitar") ctx.globalAlpha = saida;
   ctx.textBaseline = "middle";
@@ -116,33 +151,63 @@ function desenharTexto(ctx, texto, tempo, total, L, A) {
     ctx.fillStyle = texto.cor;
     ctx.fillText(linha, x, y);
     ctx.shadowColor = "transparent";
+    if (atual >= 0 && atual < palavras[i].length) {
+      const antes = palavras[i].slice(0, atual).map(p => `${p} `).join("");
+      ctx.fillStyle = texto.destaque ?? "#ffd166";
+      ctx.fillText(palavras[i][atual], x + ctx.measureText(antes).width, y);
+    }
+    atual -= palavras[i].length;
   });
   ctx.restore();
 }
 
-export function desenhar(ctx, projeto, tempo, quadro) {
-  const { width: L, height: A } = ctx.canvas, total = duracaoTotal(projeto), lugar = localizar(projeto, tempo);
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = projeto.cor;
+function desenharTrecho(ctx, projeto, trecho, dentro, quadro) {
+  const { width: L, height: A } = ctx.canvas;
+  ctx.fillStyle = trecho?.tipo === "cor" ? trecho.cor : projeto.cor;
   ctx.fillRect(0, 0, L, A);
-  if (lugar?.trecho.tipo === "cor") {
-    ctx.fillStyle = lugar.trecho.cor;
-    ctx.fillRect(0, 0, L, A);
-  } else if (quadro && lugar) {
-    const { trecho, dentro } = lugar, duracao = duracaoDe(trecho);
-    if (projeto.fundo === "desfoque" && trecho.encaixe !== "preencher") desfocar(ctx, quadro, L, A);
-    const caber = trecho.encaixe === "preencher" ? Math.max : Math.min;
-    const zoom = trecho.zoom * (trecho.movimento ? 1 + .08 * dentro / duracao : 1);
-    const escala = caber(L / quadro.largura, A / quadro.altura) * zoom, l = quadro.largura * escala, a = quadro.altura * escala;
-    colocar(ctx, quadro, (L - l) / 2 + trecho.x * L, (A - a) / 2 + trecho.y * A, l, a);
-  }
-  if (lugar?.trecho.suave && lugar.dentro < .35) {
-    ctx.globalAlpha = 1 - suave(lugar.dentro / .35);
-    ctx.fillStyle = projeto.cor;
-    ctx.fillRect(0, 0, L, A);
+  if (!quadro || trecho.tipo === "cor") return;
+  if (projeto.fundo === "desfoque" && trecho.encaixe !== "preencher") desfocar(ctx, quadro, L, A);
+  const caber = trecho.encaixe === "preencher" ? Math.max : Math.min;
+  const zoom = trecho.zoom * (trecho.movimento ? 1 + .08 * dentro / duracaoDe(trecho) : 1);
+  const escala = caber(L / quadro.largura, A / quadro.altura) * zoom, l = quadro.largura * escala, a = quadro.altura * escala;
+  colocar(ctx, quadro, (L - l) / 2 + trecho.x * L, (A - a) / 2 + trecho.y * A, l, a);
+}
+
+const misturaCom = (projeto, indice) => indice > 0 && ["fundir", "deslizar"].includes(projeto.trechos[indice].transicao);
+
+// Durante a passagem, devolve também o trecho que está saindo.
+export function passagem(projeto, lugar) {
+  const { trecho, indice, dentro } = lugar, duracao = Math.min(TRANSICAO, duracaoDe(trecho) / 2);
+  if (!trecho.transicao || trecho.transicao === "nenhuma" || dentro >= duracao) return null;
+  return { parte: suave(dentro / duracao), anterior: misturaCom(projeto, indice) ? projeto.trechos[indice - 1] : null };
+}
+
+// "anterior" é o último quadro do trecho que sai, e "figura" acha a imagem de um arquivo.
+export function desenhar(ctx, projeto, tempo, quadro, { anterior = null, figura = () => null } = {}) {
+  const { width: L, height: A } = ctx.canvas, total = duracaoTotal(projeto), lugar = localizar(projeto, tempo), troca = lugar && passagem(projeto, lugar);
+  ctx.globalAlpha = 1;
+  if (troca?.anterior && (anterior || troca.anterior.tipo === "cor")) {
+    passada ??= document.createElement("canvas").getContext("2d");
+    if (passada.canvas.width !== L || passada.canvas.height !== A) Object.assign(passada.canvas, { width: L, height: A });
+    desenharTrecho(passada, projeto, troca.anterior, duracaoDe(troca.anterior), anterior);
+    const desliza = lugar.trecho.transicao === "deslizar";
+    ctx.save();
+    if (desliza) ctx.translate(Math.round((1 - troca.parte) * L), 0);
+    desenharTrecho(ctx, projeto, lugar.trecho, lugar.dentro, quadro);
+    ctx.restore();
+    if (!desliza) ctx.globalAlpha = 1 - troca.parte;
+    ctx.drawImage(passada.canvas, desliza ? -Math.round(troca.parte * L) : 0, 0);
     ctx.globalAlpha = 1;
+  } else {
+    desenharTrecho(ctx, projeto, lugar?.trecho, lugar?.dentro, quadro);
+    if (troca && !troca.anterior) {
+      ctx.globalAlpha = 1 - troca.parte;
+      ctx.fillStyle = projeto.cor;
+      ctx.fillRect(0, 0, L, A);
+      ctx.globalAlpha = 1;
+    }
   }
-  for (const texto of projeto.textos) if (texto.texto.trim() && textoVisivel(texto, tempo)) desenharTexto(ctx, texto, tempo, total, L, A);
+  for (const texto of projeto.textos) if (texto.texto.trim() && textoVisivel(texto, tempo)) desenharTexto(ctx, texto, tempo, total, L, A, figura);
   if (projeto.barra && total) {
     const alto = Math.round(Math.min(L, A) * .011);
     ctx.fillStyle = "rgb(255 255 255 / .28)";
@@ -408,12 +473,46 @@ export function esticar(canais, velocidade) {
   return saida.map(c => c.slice(0, tamanho));
 }
 
+// Acha as partes com fala em uma onda de 50 medidas por segundo. Responde em segundos do arquivo.
+export function acharFalas(onda, inicio, fim, pausa = .5) {
+  const parte = onda.subarray(Math.floor(inicio * 50), Math.ceil(fim * 50));
+  if (!parte.length) return [];
+  const ordem = Float32Array.from(parte).sort(), em = n => ordem[Math.floor((ordem.length - 1) * n)];
+  // O limite acompanha a gravação: acima do ruído do lugar e abaixo da voz.
+  const ruido = em(.1), voz = em(.95), limite = Math.max(.012, Math.min(ruido * 2.5, voz * .4), voz * .1), falas = [];
+  parte.forEach((nivel, i) => {
+    if (nivel < limite) return;
+    const agora = inicio + i / 50;
+    if (falas.length && agora - falas.at(-1).ate < pausa) falas.at(-1).ate = agora + .02; else falas.push({ de: agora, ate: agora + .02 });
+  });
+  // Estalos curtos não são fala. A folga evita cortar o começo e o fim das palavras.
+  return falas.filter(f => f.ate - f.de >= .08).map(f => ({ de: Math.max(inicio, f.de - .1), ate: Math.min(fim, f.ate + .14) }));
+}
+
+export const FALANDO = .04, MUSICA_BAIXA = .3;
+
+// Volume da música ao longo do vídeo: desce quando alguém fala e volta devagar.
+function curvaDaMusica({ volume, abaixar }, voz, total) {
+  const curva = new Float32Array(Math.max(2, Math.ceil(total * 20) + 1)), fim = Math.min(1.5, total / 3);
+  let peso = 1, espera = 0;
+  for (let i = 0; i < curva.length; i++) {
+    if (abaixar) {
+      espera = Math.max(voz[i] ?? 0, voz[i + 1] ?? 0, voz[i + 2] ?? 0) > FALANDO ? 8 : espera - 1;
+      const alvo = espera > 0 ? MUSICA_BAIXA : 1;
+      peso += (alvo - peso) * (alvo < peso ? .45 : .12);
+    }
+    curva[i] = volume * peso * Math.min(1, Math.max(0, (total - i / (curva.length - 1) * total) / fim));
+  }
+  return curva;
+}
+
 async function misturar(projeto, arquivos) {
   const total = duracaoTotal(projeto), contexto = new OfflineAudioContext(2, Math.ceil(total * TAXA), TAXA), sons = new Map();
   const som = async id => {
     if (!sons.has(id)) sons.set(id, await decodificarSom(arquivos.get(id).blob));
     return sons.get(id);
   };
+  const voz = new Float32Array(Math.ceil(total * 20) + 1);
   let comeco = 0, tem = false;
   for (const trecho of projeto.trechos) {
     const duracao = duracaoDe(trecho), buffer = trecho.tipo === "video" && trecho.volume > 0 ? await som(trecho.arquivo) : null;
@@ -423,8 +522,12 @@ async function misturar(projeto, arquivos) {
         if (trecho.velocidade !== 1) canais = esticar(canais, trecho.velocidade);
         const pedaco = contexto.createBuffer(canais.length, canais[0].length, TAXA), fonte = contexto.createBufferSource(), volume = contexto.createGain();
         canais.forEach((canal, n) => pedaco.copyToChannel(canal, n));
+        for (let i = 0; i < canais[0].length; i += 8) {
+          const k = Math.floor((comeco + i / TAXA) * 20);
+          voz[k] = Math.max(voz[k], Math.abs(canais[0][i]) * trecho.volume);
+        }
         // Subidas e descidas curtas evitam estalos nos cortes.
-        const subida = trecho.suave ? .35 : .008;
+        const subida = (trecho.transicao ?? "nenhuma") !== "nenhuma" ? .35 : .008;
         volume.gain.setValueAtTime(0, comeco);
         volume.gain.linearRampToValueAtTime(trecho.volume, comeco + Math.min(subida, duracao / 2));
         volume.gain.setValueAtTime(trecho.volume, comeco + Math.max(duracao - .008, duracao / 2));
@@ -439,13 +542,11 @@ async function misturar(projeto, arquivos) {
   }
   const musica = projeto.musica && projeto.musica.volume > 0 ? await som(projeto.musica.arquivo) : null;
   if (musica) {
-    const fonte = contexto.createBufferSource(), volume = contexto.createGain(), fim = Math.min(1.5, total / 3);
+    const fonte = contexto.createBufferSource(), volume = contexto.createGain();
     Object.assign(fonte, { buffer: musica, loop: true });
-    volume.gain.setValueAtTime(projeto.musica.volume, 0);
-    volume.gain.setValueAtTime(projeto.musica.volume, total - fim);
-    volume.gain.linearRampToValueAtTime(0, total);
+    volume.gain.setValueCurveAtTime(curvaDaMusica(projeto.musica, voz, total), 0, total);
     fonte.connect(volume).connect(contexto.destination);
-    fonte.start(0);
+    fonte.start(0, (projeto.musica.inicio ?? 0) % musica.duration);
     tem = true;
   }
   return tem ? contexto.startRendering() : null;
@@ -569,14 +670,23 @@ export async function gerar(projeto, arquivos, { progresso = () => {}, sinal } =
   const som = await gerarSom(projeto, arquivos);
   parar();
   const saida = criarSaida(VideoEncoder);
-  let leitor = null, aberto = null;
+  const figuras = new Map();
+  let leitor = null, aberto = null, quadro = null, anterior = null;
   try {
+    for (const { arquivo } of projeto.textos) if (arquivo && arquivos.has(arquivo) && !figuras.has(arquivo)) figuras.set(arquivo, await abrirImagem(arquivos.get(arquivo).blob));
     saida.codificador.configure(ajuste);
     for (let i = 0; i < quantos; i++) {
       parar();
       if (saida.erro) throw saida.erro;
-      const tempo = i / QPS, { trecho, dentro } = localizar(projeto, tempo);
+      const tempo = i / QPS, { trecho, indice, dentro } = localizar(projeto, tempo);
       if (trecho !== aberto) {
+        // O quadro some quando o leitor fecha, então guarda uma cópia para a passagem.
+        anterior = null;
+        if (quadro && misturaCom(projeto, indice)) {
+          const { largura, altura } = quadro, copia = Object.assign(document.createElement("canvas"), { width: largura, height: altura });
+          colocar(copia.getContext("2d"), quadro, 0, 0, largura, altura);
+          anterior = { imagem: copia, largura, altura };
+        }
         leitor?.fechar();
         const blob = arquivos.get(trecho.arquivo)?.blob;
         if (trecho.tipo === "video") leitor = await criarLeitor(blob);
@@ -585,7 +695,7 @@ export async function gerar(projeto, arquivos, { progresso = () => {}, sinal } =
         aberto = trecho;
       }
       const ponto = Math.min(trecho.inicio + dentro * trecho.velocidade, trecho.fim - .001);
-      let quadro = null;
+      quadro = null;
       try {
         quadro = await leitor.quadro(ponto);
       } catch (erro) {
@@ -594,7 +704,7 @@ export async function gerar(projeto, arquivos, { progresso = () => {}, sinal } =
         leitor = new LeitorComum(arquivos.get(trecho.arquivo).blob);
         quadro = await leitor.quadro(ponto);
       }
-      desenhar(ctx, projeto, tempo, quadro);
+      desenhar(ctx, projeto, tempo, quadro, { anterior, figura: id => figuras.get(id) });
       const pronto = new VideoFrame(tela, { timestamp: Math.round(i * 1e6 / QPS), duration: Math.round(1e6 / QPS) });
       saida.codificador.encode(pronto, { keyFrame: i % (QPS * 2) === 0 });
       pronto.close();
@@ -605,6 +715,7 @@ export async function gerar(projeto, arquivos, { progresso = () => {}, sinal } =
     if (saida.erro) throw saida.erro;
   } finally {
     leitor?.fechar();
+    for (const { imagem } of figuras.values()) imagem.close();
     if (saida.codificador.state !== "closed") saida.codificador.close();
   }
   const video = { amostras: saida.amostras, ajuste: saida.ajuste, passo: 1000, escala: QPS * 1000, video: { L, A } };

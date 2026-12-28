@@ -2,22 +2,32 @@
 // O desenho e a geração do arquivo ficam em filme.js.
 
 import {
-  FORMATOS, QPS, Cancelado, abrirImagem, decodificarSom, desenhar, duracaoDe, duracaoTotal, gerar, localizar, medirTexto, podeGerar, textoVisivel,
+  FALANDO, FORMATOS, MUSICA_BAIXA, QPS, Cancelado, abrirImagem, acharFalas, decodificarSom, desenhar, duracaoDe, duracaoTotal, gerar, localizar, medirTexto, passagem,
+  podeGerar, textoVisivel,
 } from "/filme.js";
 
 const $ = id => document.getElementById(id);
 const MINIMO = .2, ALTURA_TIRA = 56, MAXIMO = 15 * 60;
-const CORES = ["#ffffff", "#15302a", "#114b3f", "#f2b631", "#0a66c2", "#d8432f"];
+const CORES = ["#ffffff", "#181b22", "#2350d8", "#ffd166", "#0f7a5a", "#d8432f"];
 const ESTILOS = {
-  titulo: { nome: "Título", texto: "Seu título aqui", y: .14, tamanho: 84, estilo: "caixa", cor: "#ffffff", fundo: "#114b3f", tudo: true, animacao: "nenhuma" },
-  frase: { nome: "Frase", texto: "Escreva uma frase", y: .5, tamanho: 72, estilo: "sombra", cor: "#ffffff", fundo: "#15302a", animacao: "subir" },
-  destaque: { nome: "Destaque", texto: "Preste atenção", y: .5, tamanho: 92, estilo: "caixa", cor: "#15302a", fundo: "#f2b631", animacao: "surgir" },
+  titulo: { nome: "Título", texto: "Seu título aqui", y: .14, tamanho: 84, estilo: "caixa", cor: "#ffffff", fundo: "#181b22", tudo: true, animacao: "nenhuma" },
+  frase: { nome: "Frase", texto: "Escreva uma frase", y: .5, tamanho: 72, estilo: "sombra", cor: "#ffffff", fundo: "#181b22", animacao: "subir" },
+  destaque: { nome: "Destaque", texto: "Preste atenção", y: .5, tamanho: 92, estilo: "caixa", cor: "#ffffff", fundo: "#2350d8", animacao: "surgir", forte: true },
 };
-const LEGENDA = { y: .82, tamanho: 54, estilo: "caixa", cor: "#ffffff", fundo: "#15302a", animacao: "nenhuma", legenda: true };
-const DO_ESTILO = ["x", "y", "tamanho", "fonte", "estilo", "cor", "fundo", "animacao"];
+const LEGENDA = { y: .82, tamanho: 54, estilo: "caixa", cor: "#ffffff", fundo: "#181b22", animacao: "nenhuma", legenda: true };
+const DO_ESTILO = ["x", "y", "tamanho", "fonte", "estilo", "cor", "fundo", "animacao", "destaque"];
+// Cada visual muda de uma vez as cores e a letra do vídeo todo.
+const VISUAIS = {
+  escuro: { nome: "Escuro", cor: "#181b22", letra: "#ffffff", fundo: "#181b22", forte: ["#ffffff", "#2350d8"], destaque: "#ffd166", fonte: "moderna" },
+  claro: { nome: "Claro", cor: "#eef0f4", letra: "#181b22", fundo: "#ffffff", forte: ["#ffffff", "#181b22"], destaque: "#2350d8", fonte: "moderna" },
+  azul: { nome: "Azul", cor: "#12307f", letra: "#ffffff", fundo: "#2350d8", forte: ["#181b22", "#ffd166"], destaque: "#ffd166", fonte: "moderna" },
+  verde: { nome: "Verde", cor: "#0b3b2e", letra: "#ffffff", fundo: "#0f5c45", forte: ["#0b3b2e", "#c8f0dc"], destaque: "#ffd166", fonte: "moderna" },
+  classico: { nome: "Clássico", cor: "#3a1420", letra: "#ffffff", fundo: "#5c1f33", forte: ["#3a1420", "#f3d9c9"], destaque: "#f3c9a5", fonte: "classica" },
+};
 
 let ligacoes, registro = null, projeto = null, escolhido = null;
 let tempo = 0, tocando = false, ativo = null, ultimo = 0, escala = 60;
+let pesoMusica = 1, falouAte = 0;
 let passado = [], ponto = 0, esperaSalvar = 0, geracao = null, pronto = null;
 const arquivos = new Map(), videos = new Map();
 const musica = Object.assign(new Audio(), { loop: true });
@@ -52,7 +62,7 @@ async function loja(nome, acao) {
   return resultado;
 }
 
-const usados = p => new Set([...p.trechos.map(t => t.arquivo), p.musica?.arquivo].filter(Boolean));
+const usados = p => new Set([...p.trechos.map(t => t.arquivo), ...p.textos.map(t => t.arquivo), p.musica?.arquivo].filter(Boolean));
 
 async function limparArquivos(projetos) {
   const emUso = new Set(projetos.flatMap(r => [...usados(r.projeto)])), ontem = Date.now() - 86400000;
@@ -110,12 +120,48 @@ export async function mostrarVideos() {
       await mostrarVideos();
     }, "discreto perigo");
     excluir.onblur = () => { excluir.classList.remove("confirmar"); excluir.textContent = "Excluir"; };
-    dados.append(elemento("strong", "", r.projeto.nome), excluir);
+    const copia = botao("Baixar", () => baixarCopia(r), "discreto"), outro = botao("Duplicar", async () => {
+      const { id: _, ...resto } = r;
+      await loja("projetos", l => l.add({ ...resto, post: null, alterado: Date.now(), projeto: { ...r.projeto, nome: `${r.projeto.nome.slice(0, 72)} (cópia)` } }));
+      await mostrarVideos();
+    }, "discreto");
+    copia.title = "Baixar uma cópia para abrir em outro computador";
+    dados.append(elemento("strong", "", r.projeto.nome), outro, copia, excluir);
     item.append(capa, dados);
     return item;
   }));
   $("sem-videos").hidden = projetos.length > 0;
   limparArquivos(projetos).catch(() => {});
+}
+
+/* Cópia de um vídeo: marca, tamanho do índice, índice em JSON e os arquivos em sequência */
+
+const MARCA = "GAVETA1\n";
+
+async function baixarCopia({ projeto: dele }) {
+  const lista = [];
+  for (const id of usados(dele)) {
+    const arquivo = await loja("arquivos", l => l.get(id));
+    if (arquivo) lista.push(arquivo);
+  }
+  const indice = new TextEncoder().encode(JSON.stringify({ projeto: dele, arquivos: lista.map(({ id, nome, tipo, duracao, blob }) => ({ id, nome, tipo, duracao, mime: blob.type, tamanho: blob.size })) }));
+  const tamanho = new DataView(new ArrayBuffer(4));
+  tamanho.setUint32(0, indice.length);
+  baixar(new Blob([MARCA, tamanho, indice, ...lista.map(a => a.blob)]), nomeLimpo(dele.nome, "gaveta-video"));
+}
+
+export async function abrirCopia(arquivo) {
+  const errada = () => new Error("Este arquivo não é uma cópia de vídeo do Gaveta, ou está incompleto.");
+  if (await arquivo.slice(0, 8).text() !== MARCA) throw errada();
+  let lugar = 12 + new DataView(await arquivo.slice(8, 12).arrayBuffer()).getUint32(0), lido;
+  try { lido = JSON.parse(await arquivo.slice(12, lugar).text()); } catch { throw errada(); }
+  if (!Array.isArray(lido.projeto?.trechos) || !Array.isArray(lido.projeto.textos) || !Array.isArray(lido.arquivos)) throw errada();
+  if (lugar + lido.arquivos.reduce((soma, a) => soma + a.tamanho, 0) !== arquivo.size) throw errada();
+  for (const { id, nome, tipo, duracao, mime, tamanho } of lido.arquivos) {
+    await loja("arquivos", l => l.put({ id, nome, tipo, duracao, blob: arquivo.slice(lugar, lugar + tamanho, mime), criado: Date.now() }));
+    lugar += tamanho;
+  }
+  await abrirProjeto(await loja("projetos", l => l.add({ post: null, alterado: Date.now(), projeto: { ...novoProjeto("Meu vídeo"), ...lido.projeto }, capa: null })));
 }
 
 /* Abrir e fechar */
@@ -125,7 +171,7 @@ export function preparar(funcoes) {
   montarTela();
 }
 
-const novoProjeto = nome => ({ nome, formato: "4:5", fundo: "desfoque", cor: "#114b3f", barra: false, corBarra: "#f2b631", musica: null, trechos: [], textos: [] });
+const novoProjeto = nome => ({ nome, formato: "4:5", fundo: "desfoque", cor: "#181b22", barra: false, corBarra: "#2350d8", musica: null, trechos: [], textos: [] });
 
 export async function criarProjeto({ nome = "Meu vídeo", post = null, lista = [] } = {}) {
   const id = await loja("projetos", l => l.add({ post, alterado: Date.now(), projeto: novoProjeto(nome), capa: null }));
@@ -151,6 +197,8 @@ async function abrirProjeto(id) {
   }
   const antes = projeto.trechos.length;
   projeto.trechos = projeto.trechos.filter(t => t.tipo === "cor" || arquivos.has(t.arquivo));
+  projeto.textos = projeto.textos.filter(t => !t.arquivo || arquivos.has(t.arquivo));
+  for (const trecho of projeto.trechos) trecho.transicao ??= trecho.suave ? "escurecer" : "nenhuma";
   if (projeto.musica && !arquivos.has(projeto.musica.arquivo)) projeto.musica = null;
   passado = [JSON.stringify(projeto)];
   ponto = tempo = 0;
@@ -199,7 +247,38 @@ function salvar(comCapa) {
   return new Promise(certo => menor.toBlob(certo, "image/jpeg", .8)).then(capa => { alvo.capa = capa; return gravar(); });
 }
 
-function registrar(refazerPainel = true) {
+// Quando os trechos mudam, cada texto continua em cima do mesmo momento do vídeo.
+// "origem" diz de qual trecho antigo veio cada pedaço novo.
+export function acertarTextos(antes, agora, origem = new Map()) {
+  if (!antes.trechos.length || JSON.stringify(antes.trechos) === JSON.stringify(agora.trechos)) return;
+  const marcar = lista => { let soma = 0; return lista.map(t => ({ ...t, comeco: soma, final: soma += duracaoDe(t) })); };
+  const velhos = marcar(antes.trechos), novos = marcar(agora.trechos), fim = velhos.at(-1).final, diferenca = (novos.at(-1)?.final ?? 0) - fim;
+  // Pedaços que existem nos dois, com o tempo antigo e o novo.
+  const pedacos = velhos.flatMap(v => novos.filter(n => (origem.get(n.id) ?? n.id) === v.id).map(n => {
+    const a = Math.max(v.inicio, n.inicio), b = Math.min(v.fim, n.fim), no = (t, s) => t.comeco + (s - t.inicio) / t.velocidade;
+    return { de: no(v, a), ate: no(v, b), novoDe: no(n, a), novoAte: no(n, b) };
+  })).filter(p => p.ate - p.de > 1e-3).sort((a, b) => a.de - b.de);
+  const levar = (p, t) => p.novoDe + (t - p.de) / (p.ate - p.de) * (p.novoAte - p.novoDe);
+  agora.textos = agora.textos.filter(texto => {
+    const antigo = antes.textos.find(t => t.id === texto.id);
+    if (texto.tudo || !antigo || antigo.de !== texto.de || antigo.ate !== texto.ate) return true;
+    const { de, ate } = texto;
+    if (de >= fim - 1e-3) { Object.assign(texto, { de: Math.max(0, de + diferenca), ate: Math.max(0, de + diferenca) + ate - de }); return true; }
+    let i = pedacos.findIndex(p => p.ate > de + 1e-3 && p.de < ate - 1e-3);
+    if (i < 0) return false;
+    const inicio = levar(pedacos[i], Math.max(de, pedacos[i].de));
+    // Segue enquanto os pedaços continuarem grudados no vídeo novo.
+    while (pedacos[i + 1]?.de < ate - 1e-3 && Math.abs(pedacos[i + 1].novoDe - pedacos[i].novoAte) < 1e-3) i++;
+    const final = levar(pedacos[i], Math.min(ate, pedacos[i].ate)) + Math.max(0, ate - fim);
+    Object.assign(texto, { de: inicio, ate: final });
+    return final - inicio >= .1;
+  });
+}
+
+function registrar(refazerPainel = true, origem) {
+  // Dividir não muda nada de lugar, por isso passa "false".
+  if (origem !== false) acertarTextos(JSON.parse(passado[ponto]), projeto, origem);
+  if (!pegar()) escolhido = null;
   const agora = JSON.stringify(projeto);
   if (agora !== passado[ponto]) {
     passado = [...passado.slice(Math.max(0, ponto - 99), ponto + 1), agora];
@@ -254,7 +333,11 @@ async function guardar(blob, tipo) {
   const arquivo = { id: crypto.randomUUID(), blob, nome: blob.name ?? "Gravação", tipo, criado: Date.now(), duracao: 0 };
   const url = URL.createObjectURL(blob);
   try {
-    if (tipo === "imagem") (await abrirImagem(blob)).imagem.close();
+    if (tipo === "imagem") {
+      const { imagem, largura, altura } = await abrirImagem(blob);
+      arquivo.proporcao = altura / largura;
+      imagem.close();
+    }
     else {
       const midia = await abrirMidia(tipo === "som" ? "audio" : "video", url);
       if (tipo === "video" && !midia.videoWidth) throw new Error("sem imagem");
@@ -272,7 +355,7 @@ async function guardar(blob, tipo) {
   return arquivo;
 }
 
-const novoTrecho = (tipo, dados) => ({ id: crypto.randomUUID(), tipo, arquivo: null, inicio: 0, fim: 4, velocidade: 1, volume: 1, encaixe: "caber", zoom: 1, x: 0, y: 0, movimento: false, suave: false, ...dados });
+const novoTrecho = (tipo, dados) => ({ id: crypto.randomUUID(), tipo, arquivo: null, inicio: 0, fim: 4, velocidade: 1, volume: 1, encaixe: "caber", zoom: 1, x: 0, y: 0, movimento: false, transicao: "nenhuma", ...dados });
 
 async function adicionar(lista) {
   pausar();
@@ -289,7 +372,7 @@ async function adicionar(lista) {
       const arquivo = await guardar(blob, { video: "video", image: "imagem", audio: "som" }[tipo]);
       if (registro !== dono) return;
       if (tipo === "audio") {
-        projeto.musica = { arquivo: arquivo.id, volume: .3 };
+        projeto.musica = { arquivo: arquivo.id, volume: .3, inicio: 0, abaixar: true };
         escolhido = { tipo: "musica" };
       } else {
         ultimoTrecho = novoTrecho(arquivo.tipo, { arquivo: arquivo.id, fim: arquivo.duracao || 4 });
@@ -344,7 +427,7 @@ function analisar(arquivo) {
     arquivo.semSom = !som;
     desenharTiras(arquivo.id);
     if (pegar()?.arquivo === arquivo.id) mostrarPainel();
-  }).catch(() => {});
+  }).catch(() => {}).then(() => { arquivo.lido = true; });
 }
 
 /* Palco e reprodução */
@@ -380,6 +463,16 @@ function videoDe(trecho) {
 
 const pontoNoArquivo = (trecho, dentro) => Math.min(trecho.inicio + dentro * trecho.velocidade, trecho.fim - .02);
 
+// Último quadro do trecho anterior, para a passagem entre os dois.
+function quadroQueSai(lugar) {
+  const trecho = passagem(projeto, lugar)?.anterior;
+  if (trecho?.tipo === "imagem") return arquivos.get(trecho.arquivo)?.quadro ?? null;
+  if (trecho?.tipo !== "video") return null;
+  const el = videoDe(trecho), alvo = Math.max(trecho.inicio, trecho.fim - .04);
+  if (!el.seeking && Math.abs(el.currentTime - alvo) > .15) el.currentTime = alvo;
+  return el.readyState >= 2 && !el.seeking ? { imagem: el, largura: el.videoWidth, altura: el.videoHeight } : null;
+}
+
 function pintar() {
   if (!projeto) return;
   const palco = $("palco"), ctx = palco.getContext("2d"), [L, A] = FORMATOS[projeto.formato], lugar = localizar(projeto, tempo);
@@ -393,7 +486,7 @@ function pintar() {
     if (el.readyState < 2 && !mudou) return;
     if (el.readyState >= 2) quadro = { imagem: el, largura: el.videoWidth, altura: el.videoHeight };
   } else if (lugar?.trecho.tipo === "imagem") quadro = arquivos.get(lugar.trecho.arquivo)?.quadro ?? null;
-  desenhar(ctx, projeto, tempo, quadro);
+  desenhar(ctx, projeto, tempo, quadro, { anterior: lugar && quadroQueSai(lugar), figura: id => arquivos.get(id)?.quadro });
   mostrarAlca();
 }
 
@@ -424,7 +517,9 @@ function tocar() {
   if (projeto.musica) {
     const arquivo = arquivos.get(projeto.musica.arquivo);
     if (musica.src !== enderecoDe(arquivo)) musica.src = arquivo.url;
-    musica.currentTime = tempo % arquivo.duracao;
+    musica.currentTime = ((projeto.musica.inicio ?? 0) + tempo) % arquivo.duracao;
+    pesoMusica = 1;
+    falouAte = 0;
     musica.volume = projeto.musica.volume;
     musica.play().catch(() => {});
   }
@@ -473,7 +568,13 @@ function passo(agora) {
     const seguinte = projeto.trechos[indice + 1];
     if (seguinte?.tipo === "video") { const el = videoDe(seguinte); if (Math.abs(el.currentTime - seguinte.inicio) > .05) el.currentTime = seguinte.inicio; }
   }
-  if (projeto.musica) musica.volume = projeto.musica.volume * Math.min(1, Math.max(0, (total - tempo) / Math.min(1.5, total / 3)));
+  if (projeto.musica?.abaixar) {
+    const nivel = trecho.tipo === "video" ? (arquivos.get(trecho.arquivo).onda?.[Math.floor((trecho.inicio + dentro * trecho.velocidade) * 50)] ?? 0) * trecho.volume : 0;
+    if (nivel > FALANDO) falouAte = agora + 400;
+    const alvo = agora < falouAte ? MUSICA_BAIXA : 1;
+    pesoMusica += (alvo - pesoMusica) * Math.min(1, andou * (alvo < pesoMusica ? 10 : 2.5));
+  } else pesoMusica = 1;
+  if (projeto.musica) musica.volume = pesoMusica * projeto.musica.volume * Math.min(1, Math.max(0, (total - tempo) / Math.min(1.5, total / 3)));
   if (tempo >= total) { tempo = total; pausar(); return; }
   mostrarTempo();
   acompanhar();
@@ -585,7 +686,7 @@ function aumentarTexto(evento) {
   evento.stopPropagation();
   const texto = pegar(), inicial = texto.tamanho, largura = Math.max($("alca").offsetWidth, 40);
   arrastar(evento, dx => {
-    aplicar(texto, { tamanho: Math.round(Math.min(Math.max(inicial * (1 + 2 * dx / largura), 24), 220)) });
+    aplicar(texto, { tamanho: Math.round(Math.min(Math.max(inicial * (1 + 2 * dx / largura), 24), texto.arquivo ? 1080 : 220)) });
     pintar();
   }, moveu => { if (moveu) registrar(); });
 }
@@ -701,7 +802,7 @@ function desenharTira(tela, arquivo, trecho) {
   Object.assign(tela, { width: Math.max(1, Math.round(l * reduz)), height: a });
   const ctx = tela.getContext("2d");
   ctx.scale(reduz, 1);
-  const momento = x => trecho ? trecho.inicio + x / escala * trecho.velocidade : x / escala % arquivo.duracao;
+  const momento = x => trecho ? trecho.inicio + x / escala * trecho.velocidade : ((projeto.musica.inicio ?? 0) + x / escala) % arquivo.duracao;
   if (arquivo.tiras?.length) {
     const { l: tl, a: ta } = arquivo.tiras[0], largura = Math.max(a * tl / ta, 24);
     for (let x = 0; x < l; x += largura) {
@@ -712,7 +813,7 @@ function desenharTira(tela, arquivo, trecho) {
   if (arquivo.onda && (trecho?.volume ?? 1)) {
     const alto = trecho ? a * .34 : a * .8;
     if (trecho) { ctx.fillStyle = "rgb(8 41 31 / .62)"; ctx.fillRect(0, a - alto, l, alto); }
-    ctx.fillStyle = trecho ? "#dcebe5" : "#8fc4b1";
+    ctx.fillStyle = trecho ? "#c3cad8" : "#8b95a8";
     for (let x = 0; x < l; x += 3) {
       const h = Math.max(1, (arquivo.onda[Math.floor(momento(x) * 50)] ?? 0) * alto);
       ctx.fillRect(x, trecho ? a - h : (a - h) / 2, 2, h);
@@ -837,12 +938,12 @@ function dividir() {
   const { trecho, indice, dentro } = lugar;
   if (dentro < MINIMO || duracaoDe(trecho) - dentro < MINIMO) return avisar("Leve a agulha para o meio de um trecho antes de dividir.");
   avisar("");
-  const corte = trecho.inicio + dentro * trecho.velocidade, segundo = { ...trecho, id: crypto.randomUUID(), inicio: corte, suave: false };
+  const corte = trecho.inicio + dentro * trecho.velocidade, segundo = { ...trecho, id: crypto.randomUUID(), inicio: corte, transicao: "nenhuma" };
   if (trecho.tipo !== "video") Object.assign(segundo, { inicio: 0, fim: trecho.fim - corte });
   trecho.fim = corte;
   projeto.trechos.splice(indice + 1, 0, segundo);
   escolhido = { tipo: "trecho", id: segundo.id };
-  registrar();
+  registrar(true, false);
   buscar(tempo);
 }
 
@@ -874,8 +975,35 @@ function duplicar() {
 
 function novoTexto(estilo, dados = {}) {
   const total = Math.max(duracaoTotal(projeto), 3), de = Math.min(tempo, Math.max(0, total - 1));
-  const { nome: _, ...resto } = estilo;
-  return { id: crypto.randomUUID(), tudo: false, de, ate: Math.min(de + 3, total), x: .5, fonte: "moderna", ...resto, ...dados };
+  const { nome: _, ...resto } = estilo, texto = { id: crypto.randomUUID(), tudo: false, de, ate: Math.min(de + 3, total), x: .5, fonte: "moderna", ...resto };
+  if (projeto.visual) vestir(texto, VISUAIS[projeto.visual]);
+  return Object.assign(texto, dados);
+}
+
+function vestir(texto, visual) {
+  if (texto.arquivo) return;
+  const [cor, fundo] = texto.forte ? visual.forte : [visual.letra, visual.fundo];
+  Object.assign(texto, { cor, fundo, fonte: visual.fonte, destaque: visual.destaque });
+  // Letra escura só com sombra some em cima do vídeo.
+  if (texto.estilo === "sombra" && cor !== "#ffffff") texto.estilo = "caixa";
+}
+
+function mudarVisual(nome) {
+  const visual = VISUAIS[nome];
+  Object.assign(projeto, { visual: nome, cor: visual.cor, corBarra: visual.destaque });
+  for (const trecho of projeto.trechos) if (trecho.tipo === "cor") trecho.cor = visual.cor;
+  for (const texto of projeto.textos) vestir(texto, visual);
+}
+
+// O logo e as fotos por cima se comportam como um texto na linha do tempo.
+async function adicionarFigura(blob) {
+  pausar();
+  const dono = registro, arquivo = await guardar(blob, "imagem");
+  if (registro !== dono) return;
+  const figura = { ...novoTexto({}), arquivo: arquivo.id, proporcao: arquivo.proporcao, texto: arquivo.nome || "Imagem", tudo: true, x: .86, y: .1, tamanho: 170, forma: "normal", opacidade: 1, animacao: "nenhuma" };
+  projeto.textos.push(figura);
+  escolhido = { tipo: "texto", id: figura.id };
+  registrar();
 }
 
 function adicionarTexto(estilo) {
@@ -944,10 +1072,86 @@ function porLegendas(lista) {
   buscar(lista[0].de + .05);
 }
 
+// Onde há fala na linha do tempo, somando todos os trechos com som.
+function falasDaLinha() {
+  let comeco = 0;
+  return projeto.trechos.flatMap(trecho => {
+    const inicio = comeco, onda = arquivos.get(trecho.arquivo)?.onda;
+    comeco += duracaoDe(trecho);
+    if (trecho.tipo !== "video" || !trecho.volume || !onda) return [];
+    return acharFalas(onda, trecho.inicio, trecho.fim, .35).map(f => ({ de: inicio + (f.de - trecho.inicio) / trecho.velocidade, ate: inicio + (f.ate - trecho.inicio) / trecho.velocidade }));
+  });
+}
+
+// Reparte as frases só pelo tempo falado, e prende as trocas nas pausas mais próximas.
+export function encaixarFrases(frases, falas) {
+  const pesos = frases.map(f => f.length + 6), soma = pesos.reduce((a, b) => a + b, 0);
+  let tempoFalado = 0;
+  const partes = falas.map(f => ({ ...f, antes: tempoFalado, depois: tempoFalado += f.ate - f.de })), folga = tempoFalado / frases.length * .35;
+  let anda = 0;
+  const cortes = [0, ...pesos.map(peso => {
+    anda += peso / soma * tempoFalado;
+    const perto = partes.reduce((melhor, p) => Math.abs(p.depois - anda) < Math.abs(melhor - anda) ? p.depois : melhor, Infinity);
+    return Math.abs(perto - anda) < folga ? perto : anda;
+  })];
+  cortes[frases.length] = tempoFalado;
+  return frases.map((texto, i) => {
+    const a = partes.find(p => p.depois > cortes[i] + 1e-4), b = partes.find(p => p.depois >= cortes[i + 1] - 1e-4);
+    return { de: a.de + cortes[i] - a.antes, ate: b.de + cortes[i + 1] - b.antes, texto };
+  });
+}
+
 function legendasDoTexto() {
-  const frases = quebrar($("legendas-texto").value), total = duracaoTotal(projeto), letras = frases.reduce((soma, f) => soma + f.length + 6, 0);
-  let de = 0;
-  porLegendas(frases.map(texto => { const dura = total * (texto.length + 6) / letras, frase = { de, ate: de + dura, texto }; de += dura; return frase; }));
+  const frases = quebrar($("legendas-texto").value), falas = falasDaLinha(), falado = falas.reduce((soma, f) => soma + f.ate - f.de, 0);
+  if (!frases.length) return porLegendas([]);
+  porLegendas(encaixarFrases(frases, falado > 1 ? falas : [{ de: 0, ate: duracaoTotal(projeto) }]));
+}
+
+/* Pausas */
+
+const tamanhoDaPausa = () => Number($("janela-pausas").querySelector(":checked").value);
+
+function acharPausas() {
+  const fica = new Map();
+  let quantas = 0, ganho = 0;
+  for (const trecho of projeto.trechos) {
+    const onda = arquivos.get(trecho.arquivo)?.onda;
+    if (trecho.tipo !== "video" || !trecho.volume || !onda) continue;
+    const falas = acharFalas(onda, trecho.inicio, trecho.fim, tamanhoDaPausa());
+    // Sem nenhuma fala, o trecho deve ser só imagem: fica inteiro.
+    if (!falas.length) continue;
+    if (falas[0].de - trecho.inicio < .2) falas[0].de = trecho.inicio;
+    if (trecho.fim - falas.at(-1).ate < .2) falas.at(-1).ate = trecho.fim;
+    const sobra = trecho.fim - trecho.inicio - falas.reduce((soma, f) => soma + f.ate - f.de, 0);
+    if (sobra < .01) continue;
+    quantas += falas.length - 1 + (falas[0].de > trecho.inicio) + (falas.at(-1).ate < trecho.fim);
+    ganho += sobra / trecho.velocidade;
+    fica.set(trecho.id, falas);
+  }
+  return { fica, quantas, ganho };
+}
+
+function contarPausas() {
+  const lendo = projeto.trechos.some(t => t.tipo === "video" && !arquivos.get(t.arquivo).lido), { quantas, ganho } = acharPausas();
+  $("pausas-tirar").disabled = lendo || !quantas;
+  $("pausas-conta").textContent = lendo ? "O som ainda está sendo lido. Espere um pouco."
+    : !quantas ? "Nenhuma pausa deste tamanho." : `${quantas === 1 ? "1 pausa encontrada" : `${quantas} pausas encontradas`}. O vídeo fica ${segundos(ganho)} mais curto.`;
+  if (lendo && $("janela-pausas").open) setTimeout(() => projeto && $("janela-pausas").open && contarPausas(), 500);
+}
+
+function tirarPausas() {
+  const { fica, quantas } = acharPausas(), origem = new Map(), lugar = localizar(projeto, tempo);
+  projeto.trechos = projeto.trechos.flatMap(trecho => (fica.get(trecho.id) ?? [null]).map((fala, i, todas) => {
+    if (!fala) return trecho;
+    const pedaco = { ...trecho, inicio: fala.de, fim: fala.ate, movimento: trecho.movimento && todas.length === 1 };
+    if (i) { Object.assign(pedaco, { id: crypto.randomUUID(), transicao: "nenhuma" }); origem.set(pedaco.id, trecho.id); }
+    return pedaco;
+  }));
+  escolhido = null;
+  registrar(true, origem);
+  buscar(lugar ? Math.min(lugar.comeco, duracaoTotal(projeto)) : 0);
+  $("janela-pausas").close();
+  avisar(`${quantas === 1 ? "Uma pausa saiu" : `${quantas} pausas saíram`}. Para voltar, use Desfazer.`, true);
 }
 
 /* Painel */
@@ -979,6 +1183,8 @@ function opcoes(rotulo, lista, valor, mudar) {
     const opcao = botao(nome, () => { mudar(chave); registrar(); });
     opcao.ariaPressed = chave === valor;
     opcao.dataset.chave = `${rotulo} ${chave}`;
+    // As setas precisam de um nome para quem usa leitor de tela.
+    if (nome.length === 1) opcao.title = opcao.ariaLabel = chave;
     return opcao;
   }));
   grupo.append(elemento("span", "rotulo", rotulo), linha);
@@ -1016,6 +1222,55 @@ function chave(rotulo, valor, mudar) {
 const porcento = n => `${Math.round(n * 100)}%`;
 const segundos = n => `${n.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} s`;
 
+const MOMENTO = texto => {
+  const linha = elemento("div", "opcoes");
+  linha.append(
+    botao("Começa aqui", () => { texto.de = Math.min(tempo, texto.ate - MINIMO); registrar(); }),
+    botao("Termina aqui", () => { texto.ate = Math.max(tempo, texto.de + MINIMO); registrar(); }),
+  );
+  const grupo = elemento("div", "campo");
+  grupo.append(elemento("span", "rotulo", `De ${relogio(texto.de, true)} a ${relogio(texto.ate, true)}`), linha);
+  return grupo;
+};
+
+// Todas as legendas em uma lista, para corrigir sem caçar uma por uma.
+function listaDeLegendas(atual, escrita) {
+  const lista = elemento("ol", "legendas");
+  lista.append(...projeto.textos.filter(t => t.legenda).sort((a, b) => a.de - b.de).map((legenda, i) => {
+    const linha = elemento("li"), entrada = Object.assign(document.createElement("input"), { value: legenda.texto, maxLength: 300, ariaLabel: `Legenda ${i + 1}` });
+    const ir = botao(relogio(legenda.de, true), () => { pausar(); escolhido = { tipo: "texto", id: legenda.id }; buscar(legenda.de + .02); mostrarTudo(); });
+    if (legenda === atual) ir.ariaCurrent = "true";
+    entrada.onfocus = () => { pausar(); buscar(legenda.de + .02); };
+    entrada.oninput = () => { legenda.texto = entrada.value; if (legenda === atual) escrita.value = entrada.value; pintar(); };
+    entrada.onchange = () => registrar(false);
+    linha.append(ir, entrada);
+    return linha;
+  }));
+  return lista;
+}
+
+function painelFigura(figura) {
+  const mudar = nome => valor => { figura[nome] = valor; };
+  return ["Imagem por cima", [
+    deslizante("Tamanho", figura.tamanho, [40, 1080, 10], n => porcento(n / 1080), mudar("tamanho")),
+    opcoes("Forma", [["normal", "Normal"], ["cantos", "Cantos curvos"], ["redonda", "Redonda"]], figura.forma, mudar("forma")),
+    opcoes("Canto", [["em cima à esquerda", "↖"], ["em cima à direita", "↗"], ["embaixo à esquerda", "↙"], ["embaixo à direita", "↘"]], null, canto => {
+      const [L, A] = FORMATOS[projeto.formato], m = medirTexto(null, figura, L, A), folga = Math.min(L, A) * .045;
+      figura.x = canto.includes("esquerda") ? (m.l / 2 + folga) / L : 1 - (m.l / 2 + folga) / L;
+      figura.y = canto.includes("cima") ? (m.a / 2 + folga) / A : 1 - (m.a / 2 + folga) / A;
+    }),
+    deslizante("Opacidade", figura.opacidade, [.1, 1, .05], porcento, mudar("opacidade")),
+    opcoes("Entrada", [["nenhuma", "Direta"], ["surgir", "Surgir"], ["subir", "Subir"]], figura.animacao, mudar("animacao")),
+    !figura.tudo && MOMENTO(figura),
+    noVideoInteiro(figura),
+  ]];
+}
+
+const noVideoInteiro = texto => chave("Mostrar no vídeo inteiro", texto.tudo, tudo => {
+  if (!tudo && !(texto.ate > texto.de)) Object.assign(texto, { de: 0, ate: 3 });
+  texto.tudo = tudo;
+});
+
 function painelTexto(texto) {
   const mudar = campo_ => valor => aplicar(texto, { [campo_]: valor });
   const escrita = Object.assign(document.createElement("textarea"), { value: texto.texto, maxLength: 300, rows: 3 });
@@ -1028,14 +1283,13 @@ function painelTexto(texto) {
     cores("Cor da letra", texto.cor, mudar("cor")),
     texto.estilo !== "sombra" && cores(texto.estilo === "caixa" ? "Cor do fundo" : "Cor do contorno", texto.fundo, mudar("fundo")),
     opcoes("Letra", [["moderna", "Moderna"], ["classica", "Clássica"], ["forte", "Forte"], ["codigo", "Código"]], texto.fonte, mudar("fonte")),
-    opcoes("Entrada", [["nenhuma", "Direta"], ["surgir", "Surgir"], ["subir", "Subir"], ["digitar", "Digitar"]], texto.animacao, mudar("animacao")),
+    opcoes("Entrada", [["nenhuma", "Direta"], ["surgir", "Surgir"], ["subir", "Subir"], ["digitar", "Digitar"], ["palavra", "Palavra por palavra"]], texto.animacao, mudar("animacao")),
+    texto.animacao === "palavra" && cores("Cor da palavra falada", texto.destaque ?? "#ffd166", mudar("destaque")),
     opcoes("Posição", [[.14, "Em cima"], [.5, "No meio"], [.82, "Embaixo"]], texto.x === .5 ? texto.y : null, y => aplicar(texto, { x: .5, y })),
   ];
-  if (!texto.legenda) partes.push(chave("Mostrar no vídeo inteiro", texto.tudo, tudo => {
-    if (!tudo && !(texto.ate > texto.de)) Object.assign(texto, { de: 0, ate: 3 });
-    texto.tudo = tudo;
-  }));
-  else partes.push(elemento("p", "nota", "O estilo vale para todas as legendas."), botao("Excluir todas as legendas", () => {
+  if (!texto.tudo) partes.splice(1, 0, MOMENTO(texto));
+  if (!texto.legenda) partes.push(noVideoInteiro(texto));
+  else partes.push(elemento("p", "nota", "O estilo vale para todas as legendas."), elemento("h3", "", "Todas as legendas"), listaDeLegendas(texto, escrita), botao("Excluir todas as legendas", () => {
     projeto.textos = projeto.textos.filter(t => !t.legenda);
     escolhido = null;
     registrar();
@@ -1059,7 +1313,12 @@ function painelTrecho(trecho) {
     );
     if (trecho.x || trecho.y || trecho.zoom !== 1) partes.push(botao("Centralizar de novo", () => { Object.assign(trecho, { x: 0, y: 0, zoom: 1 }); registrar(); }, "discreto"));
   }
-  partes.push(chave("Entrada suave", trecho.suave, mudar("suave")));
+  const passagens = indice ? [["nenhuma", "Direta"], ["fundir", "Fundir"], ["deslizar", "Deslizar"], ["escurecer", "Escurecer"]] : [["nenhuma", "Direta"], ["escurecer", "Suave"]];
+  partes.push(opcoes(indice ? "Passagem do trecho anterior" : "Começo", passagens, !indice && trecho.transicao !== "nenhuma" ? "escurecer" : trecho.transicao, mudar("transicao")));
+  if (indice && projeto.trechos.slice(1).some(t => t.transicao !== trecho.transicao)) partes.push(botao("Usar em todos os cortes", () => {
+    for (const outro of projeto.trechos.slice(1)) outro.transicao = trecho.transicao;
+    registrar();
+  }, "discreto"));
   if (projeto.trechos.length > 1) {
     const ordem = elemento("div", "opcoes"), levar = passo_ => () => {
       projeto.trechos.splice(indice, 1);
@@ -1079,16 +1338,20 @@ function painelTrecho(trecho) {
 function mostrarPainel() {
   const item = pegar(), foco = document.activeElement?.closest?.("#painel") && document.activeElement.dataset.chave;
   let nome, partes;
-  if (escolhido?.tipo === "texto") [nome, partes] = painelTexto(item);
+  if (escolhido?.tipo === "texto") [nome, partes] = item.arquivo ? painelFigura(item) : painelTexto(item);
   else if (escolhido?.tipo === "trecho") [nome, partes] = painelTrecho(item);
   else if (escolhido?.tipo === "musica") {
     nome = "Música";
-    partes = [deslizante("Volume", item.volume, [0, 1, .05], porcento, valor => { item.volume = valor; }), elemento("p", "nota", "Ela repete até o fim e abaixa sozinha no final. Use uma música que você tenha permissão para usar.")];
+    partes = [deslizante("Volume", item.volume, [0, 1, .05], porcento, valor => { item.volume = valor; }),
+      deslizante("Começar a música em", item.inicio ?? 0, [0, Math.max(1, Math.floor(arquivos.get(item.arquivo).duracao) - 1), 1], n => relogio(n), valor => { item.inicio = valor; }),
+      chave("Abaixar quando alguém fala", !!item.abaixar, valor => { item.abaixar = valor; }),
+      elemento("p", "nota", "Repete até o fim. Use só músicas que você pode usar.")];
   } else {
     nome = "Vídeo inteiro";
     partes = [
       opcoes("Formato", [["4:5", "Vertical 4:5"], ["1:1", "Quadrado"], ["9:16", "Celular 9:16"], ["16:9", "Deitado 16:9"]], projeto.formato, valor => { projeto.formato = valor; }),
       elemento("p", "nota", { "4:5": "Ocupa bastante espaço no feed do celular.", "1:1": "Fica bem no celular e no computador.", "9:16": "Tela cheia, como nos vídeos curtos.", "16:9": "Bom para gravações de tela e apresentações." }[projeto.formato]),
+      opcoes("Visual", Object.entries(VISUAIS).map(([chave_, v]) => [chave_, v.nome]), projeto.visual, mudarVisual),
       opcoes("Espaço em volta", [["desfoque", "Desfocado"], ["cor", "Cor lisa"]], projeto.fundo, valor => { projeto.fundo = valor; }),
       cores("Cor de fundo", projeto.cor, valor => { projeto.cor = valor; }),
       chave("Barra de progresso", projeto.barra, valor => { projeto.barra = valor; }),
@@ -1110,7 +1373,7 @@ function mostrarTudo(refazerPainel = true) {
   $("convite").hidden = tem;
   $("desfazer").disabled = !ponto;
   $("refazer").disabled = ponto === passado.length - 1;
-  $("gerar").disabled = $("tocar").disabled = $("dividir").disabled = $("mais-legendas").disabled = !tem;
+  $("gerar").disabled = $("tocar").disabled = $("dividir").disabled = $("mais-legendas").disabled = $("mais-pausas").disabled = !tem;
   $("duplicar-item").disabled = !item || escolhido.tipo === "musica";
   $("excluir-item").disabled = !item;
   mostrarLinha();
@@ -1158,7 +1421,7 @@ async function gravar(fonte) {
 
 /* Geração */
 
-const nomeArquivo = () => `${projeto.nome.trim().replace(/[\\/:*?"<>|]/g, "") || "video"}.mp4`;
+const nomeLimpo = (nome, tipo) => `${nome.trim().replace(/[\\/:*?"<>|]/g, "") || "video"}.${tipo}`;
 const megas = n => n < 1048576 ? `${Math.ceil(n / 1024)} KB` : `${(n / 1048576).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB`;
 
 async function comecarGeracao() {
@@ -1185,7 +1448,7 @@ async function comecarGeracao() {
         $("gerar-falta").textContent = parte < .04 ? "Calculando o tempo…" : falta < 60 ? `Faltam cerca de ${Math.ceil(falta / 5) * 5} segundos` : `Faltam cerca de ${Math.ceil(falta / 60)} minutos`;
       },
     });
-    pronto = new File([blob], nomeArquivo(), { type: "video/mp4" });
+    pronto = new File([blob], nomeLimpo(projeto.nome, "mp4"), { type: "video/mp4" });
     $("gerar-titulo").textContent = "Seu vídeo está pronto";
     $("gerado-video").src = URL.createObjectURL(pronto);
     $("gerado-dados").textContent = `${relogio(total)} de duração, ${megas(pronto.size)}.${total < 3 ? " O LinkedIn costuma pedir pelo menos 3 segundos." : ""}`;
@@ -1237,6 +1500,16 @@ function montarTela() {
   for (const id of ["mais-midia", "convite-midia"]) ligar(id, () => $("escolher-midia").click());
   ligar("mais-musica", () => $("escolher-musica").click());
   ligar("mais-cartela", adicionarCartela);
+  ligar("mais-figura", () => $("escolher-figura").click());
+  $("escolher-figura").onchange = seguro(async () => {
+    const [imagem] = $("escolher-figura").files;
+    $("escolher-figura").value = "";
+    if (imagem) await adicionarFigura(imagem);
+  });
+  ligar("mais-pausas", () => { pausar(); $("janela-pausas").showModal(); contarPausas(); });
+  $("janela-pausas").onchange = contarPausas;
+  $("pausas-tirar").onclick = seguro(tirarPausas);
+  ligar("pausas-fechar", () => $("janela-pausas").close());
   for (const id of ["mais-tela", "convite-tela"]) ligar(id, () => gravar("tela"));
   for (const id of ["mais-camera", "convite-camera"]) ligar(id, () => gravar("camera"));
   // Celulares não deixam uma página gravar a tela.

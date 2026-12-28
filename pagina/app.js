@@ -145,10 +145,10 @@ function mostrarLista() {
 function dizerQueNaoHa() {
   const nada = document.createElement("p");
   nada.textContent = {
-    ideia: "Anote ali em cima qualquer assunto que renda um post.",
+    ideia: "Anote acima um assunto que renda um post.",
     rascunho: "Nenhum rascunho.",
-    agendado: "Escolha uma data em um rascunho para ele aparecer aqui.",
-    publicado: "Os posts que você publicar ficam guardados aqui.",
+    agendado: "Dê uma data a um rascunho para ele aparecer aqui.",
+    publicado: "Nenhum post publicado.",
   }[aba];
   $("lista").replaceChildren(nada);
 }
@@ -327,7 +327,7 @@ function mostrarSituacao(post) {
 function mostrarMidia(post) {
   $("midia-nome").textContent = post.midia_nome ?? "";
   $("tirar-midia").hidden = !post.midia_nome;
-  $("por-midia").textContent = post.midia_nome ? "Trocar" : "Adicionar imagem ou vídeo";
+  $("por-midia").textContent = post.midia_nome ? "Trocar" : "Escolher arquivo";
   $("editar-video").textContent = post.midia_tipo?.startsWith("video/") ? "Editar vídeo" : "Criar vídeo";
   $("previa-midia").replaceChildren();
   if (!post.midia_nome) return;
@@ -345,12 +345,12 @@ function mostrarMidia(post) {
 
 function dicas(texto) {
   const lista = [], primeira = texto.trim().split("\n")[0];
-  if (/\[[^\]\n]+\]/.test(texto)) lista.push("Ainda há trechos entre colchetes para preencher.");
-  if (primeira.length > 140) lista.push("A primeira linha está longa e pode ser cortada. Tente dizer o principal em até 140 caracteres.");
-  if (/https?:\/\/|www\./i.test(texto)) lista.push("Há um link no texto. Se preferir, deixe-o no primeiro comentário.");
+  if (/\[[^\]\n]+\]/.test(texto)) lista.push("Faltam trechos entre colchetes.");
+  if (primeira.length > 140) lista.push("Primeira linha longa. Diga o principal em até 140 caracteres.");
+  if (/https?:\/\/|www\./i.test(texto)) lista.push("Há um link no texto. Ele também pode ir no primeiro comentário.");
   const hashtags = texto.match(/#[\p{L}\p{N}_]+/gu)?.length ?? 0;
   if (hashtags > 5) lista.push(`São ${hashtags} hashtags. De três a cinco costumam bastar.`);
-  if (texto.split(/\n\s*\n/).some(p => p.length > 400)) lista.push("Há um parágrafo longo. No celular, parágrafos curtos são mais fáceis de ler.");
+  if (texto.split(/\n\s*\n/).some(p => p.length > 400)) lista.push("Há um parágrafo longo. Divida para facilitar no celular.");
   return lista;
 }
 
@@ -426,7 +426,7 @@ for (const [nome, descricao, texto] of MODELOS) {
 
 const comVideo = botao("", async () => (await estudio()).criarProjeto(), "com-video"), nomeVideo = document.createElement("strong"), linhaVideo = document.createElement("span");
 nomeVideo.textContent = "Criar um vídeo";
-linhaVideo.textContent = "Grave a tela ou use um arquivo, corte, coloque textos e legendas, e leve pronto para o post.";
+linhaVideo.textContent = "Grave ou abra um arquivo, corte, legende e leve para o post.";
 comVideo.append(nomeVideo, linhaVideo);
 $("modelos").append(comVideo);
 
@@ -562,6 +562,12 @@ async function porVideo(arquivo, id) {
 }
 
 $("novo-video").onclick = tentar(async () => (await estudio()).criarProjeto());
+$("abrir-copia-video").onclick = () => $("arquivo-video").click();
+$("arquivo-video").onchange = tentar(async () => {
+  const [arquivo] = $("arquivo-video").files;
+  $("arquivo-video").value = "";
+  if (arquivo) await (await estudio()).abrirCopia(arquivo);
+});
 $("editar-video").onclick = tentar(async () => {
   await salvar();
   const post = posts.find(p => p.id === atual), nome = post.texto.trim() ? titulo(post).slice(0, 60) : "Meu vídeo";
@@ -645,7 +651,7 @@ async function prepararOnline() {
   const { atender } = await import("/online.js");
   enviar = (caminho, opcoes) => atender(new Request(caminho, opcoes), caminho.slice(4));
   await recuperarPressa();
-  $("onde").textContent = "Seus posts ficam só neste navegador. Se você limpar os dados dele, os posts somem: baixe uma cópia de vez em quando.";
+  $("onde").textContent = "Os posts ficam só neste navegador. Limpar os dados dele apaga tudo, então baixe uma cópia de vez em quando.";
   // Os links de download também são atendidos aqui.
   addEventListener("click", evento => {
     const link = evento.target.closest?.('a[href^="/api/"]');

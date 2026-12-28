@@ -28,10 +28,15 @@ de vídeo. No computador, roda em Python puro, sem instalar mais nada.
 
 - **Gravar** a tela ou a câmera, ou abrir vídeos e imagens.
 - **Cortar, dividir, juntar** e trocar a ordem na linha do tempo.
+- **Tirar pausas:** acha os silêncios da fala e corta de uma vez.
 - **Textos e legendas**, com estilos e entradas. As legendas podem vir de um
-  texto colado ou de um arquivo `.srt`.
+  texto colado, encaixado na fala, ou de um arquivo `.srt`. Elas acompanham os
+  cortes e podem destacar palavra por palavra.
+- **Logo ou foto** por cima do vídeo, e passagens entre os trechos.
+- **Visuais prontos**, que mudam as cores e a letra do vídeo todo.
 - **Formatos** vertical, quadrado, celular e deitado, com fundo desfocado ou liso.
-- **Velocidade, zoom, volume e música.** A voz mantém o tom em qualquer velocidade.
+- **Velocidade, zoom, volume e música.** A voz mantém o tom em qualquer velocidade,
+  e a música abaixa quando alguém fala.
 - **Desfazer** até 100 passos, com salvamento automático.
 - **Gerar um MP4** e colocar direto no post.
 
@@ -64,9 +69,10 @@ Requer Python 3.10 ou mais recente. A página abre em http://127.0.0.1:8765.
 - O Gaveta **não publica sozinho**. O LinkedIn só permite isso a aplicativos
   autorizados, então o envio final é seu.
 - O lembrete só aparece com o Gaveta aberto no navegador.
-- As legendas não são automáticas: você cola o texto e ajusta o tempo.
-- Os vídeos em edição ficam só no navegador e não entram na cópia. O vídeo pronto,
-  depois de colocado no post, entra.
+- As legendas não são automáticas: você cola o texto e confere o tempo.
+- Os vídeos em edição ficam só no navegador e não entram na cópia dos posts. Cada
+  um pode ser baixado e aberto em outro computador. O vídeo pronto, depois de
+  colocado no post, entra na cópia.
 
 ## Onde ficam os dados
 
