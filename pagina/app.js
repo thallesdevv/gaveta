@@ -16,6 +16,14 @@ const MODELOS = [
     "[O erro que muita gente comete]\n\nEu também fazia isso, até [o que mudou].\n\nAgora faço assim:\n\n[A dica, com um exemplo]\n\nVocê faz de outro jeito?"],
 ];
 
+// O desenho de cada modelo mostra a forma do post.
+const FORMAS = [
+  '<path d="M20 20v24" class="cursor"/>',
+  '<path d="M20 20h56"/><circle cx="23" cy="36" r="3"/><path d="M33 36h38"/><circle cx="23" cy="48" r="3"/><path d="M33 48h44"/><circle cx="23" cy="60" r="3"/><path d="M33 60h30"/>',
+  '<path d="M20 20h44"/><rect x="18" y="31" width="64" height="24" rx="5"/><path d="M20 66h36"/>',
+  '<path d="M20 22h34" class="riscado"/><path d="M20 40l6 6 11-13"/><path d="M46 40h32M46 52h22"/>',
+];
+const ETAPAS = { ideia: ["Ideias", "Ideia"], rascunho: ["Rascunhos", "Rascunho"], agendado: ["Agendados", "Agendado"], publicado: ["Publicados", "Publicado"] };
 const TELAS = ["vazio", "editor", "videos", "calendario", "resultados"];
 
 let posts = [], ideias = [], mes = new Date(), perfil = {}, atual = null, aba = "rascunho", aberta = false;
@@ -111,19 +119,67 @@ function quando(texto) {
   return `${data.toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short" })}, ${hora}`;
 }
 
+const ORDEM = {
+  rascunho: (a, b) => b.id - a.id,
+  agendado: (a, b) => a.agendado_para.localeCompare(b.agendado_para),
+  publicado: (a, b) => b.publicado_em.localeCompare(a.publicado_em),
+};
+const daEtapa = etapa => etapa === "ideia" ? ideias : posts.filter(p => p.situacao === etapa).sort(ORDEM[etapa]);
+const parte = (nome, classe, texto = "") => Object.assign(document.createElement(nome), { className: classe, textContent: texto });
+
+// A tela inicial: um armário com uma gaveta por etapa, e as fichas da gaveta aberta.
+function mostrarInicio() {
+  const hora = new Date().getHours(), nome = perfil.nome?.trim().split(" ")[0];
+  $("saudacao").textContent = `${hora < 5 || hora >= 18 ? "Boa noite" : hora < 12 ? "Bom dia" : "Boa tarde"}${nome ? `, ${nome}` : ""}`;
+  $("armario").replaceChildren(...Object.entries(ETAPAS).map(([etapa, [plural]]) => {
+    const itens = daEtapa(etapa), gaveta = parte("button", "gaveta"), frente = parte("span", "frente");
+    gaveta.dataset.situacao = etapa;
+    gaveta.ariaPressed = etapa === aba;
+    frente.append(parte("strong", "", plural), parte("i", "puxador"), parte("b", "", itens.length));
+    if (itens.length) gaveta.append(parte("span", "papel", etapa === "ideia" ? itens[0].texto : titulo(itens[0])));
+    gaveta.append(frente);
+    gaveta.onclick = () => { aba = etapa; mostrarLista(); $("armario").querySelector(`[data-situacao=${etapa}]`).focus({ preventScroll: true }); };
+    return gaveta;
+  }));
+  const itens = daEtapa(aba);
+  $("nome-gaveta").textContent = ETAPAS[aba][0];
+  $("fichas").replaceChildren(...itens.slice(0, 6).map(item => {
+    const linha = parte("li", ""), ideia = aba === "ideia", ficha = botao("", ideia ? () => escreverIdeia(item) : () => abrir(item.id), "ficha");
+    ficha.dataset.situacao = aba;
+    ficha.append(parte("strong", "", ideia ? item.texto : titulo(item)));
+    const resto = ideia ? "" : item.texto.trim().split("\n").slice(1).join(" ").trim();
+    if (resto) ficha.append(parte("span", "", resto));
+    const tarde = !ideia && atrasado(item), pe = parte("small", tarde ? "atrasado" : "", ideia ? "Escrever sobre isso" : aba === "rascunho" ? "Continuar escrevendo" : tarde ? "Hora de publicar" : quando(item.publicado_em ?? item.agendado_para));
+    ficha.append(pe);
+    linha.append(ficha);
+    return linha;
+  }));
+  if (!itens.length) $("fichas").append(parte("li", "nada", NADA[aba]));
+}
+
+const NADA = {
+  ideia: "Anote no menu um assunto que renda um post.",
+  rascunho: "Nenhum rascunho. Escolha um modelo para começar.",
+  agendado: "Dê uma data a um rascunho para ele aparecer aqui.",
+  publicado: "Nenhum post publicado.",
+};
+
+async function escreverIdeia(ideia) {
+  await salvar();
+  const post = await pedir("POST", `/ideias/${ideia.id}/escrever`);
+  ideias = ideias.filter(i => i.id !== ideia.id);
+  await entrar(post);
+}
+
 function mostrarLista() {
+  if (!$("vazio").hidden) mostrarInicio();
   for (const botao of $("abas").children) {
     const { situacao } = botao.dataset;
     botao.setAttribute("aria-pressed", situacao === aba);
     botao.querySelector("b").textContent = situacao === "ideia" ? ideias.length : posts.filter(p => p.situacao === situacao).length;
   }
   if (aba === "ideia") return mostrarIdeias();
-  const ordem = {
-    rascunho: (a, b) => b.id - a.id,
-    agendado: (a, b) => a.agendado_para.localeCompare(b.agendado_para),
-    publicado: (a, b) => b.publicado_em.localeCompare(a.publicado_em),
-  };
-  const visiveis = posts.filter(p => p.situacao === aba).sort(ordem[aba]);
+  const visiveis = daEtapa(aba);
   $("lista").replaceChildren(...visiveis.map(post => {
     const item = document.createElement("li"), botao = document.createElement("button"), nome = document.createElement("span");
     nome.textContent = titulo(post);
@@ -143,14 +199,7 @@ function mostrarLista() {
 }
 
 function dizerQueNaoHa() {
-  const nada = document.createElement("p");
-  nada.textContent = {
-    ideia: "Anote acima um assunto que renda um post.",
-    rascunho: "Nenhum rascunho.",
-    agendado: "Dê uma data a um rascunho para ele aparecer aqui.",
-    publicado: "Nenhum post publicado.",
-  }[aba];
-  $("lista").replaceChildren(nada);
+  $("lista").replaceChildren(parte("p", "", NADA[aba]));
 }
 
 function botao(texto, acao, classe = "") {
@@ -172,12 +221,7 @@ function mostrarIdeias() {
       mostrarLista();
     });
     apagar.ariaLabel = apagar.title = "Apagar ideia";
-    item.append(texto, botao("Escrever", async () => {
-      await salvar();
-      const post = await pedir("POST", `/ideias/${ideia.id}/escrever`);
-      ideias = ideias.filter(i => i.id !== ideia.id);
-      await entrar(post);
-    }), apagar);
+    item.append(texto, botao("Escrever", () => escreverIdeia(ideia)), apagar);
     return item;
   }));
   if (!ideias.length) dizerQueNaoHa();
@@ -188,12 +232,15 @@ function mostrarIdeias() {
 function mostrarTela(nome) {
   for (const tela of TELAS) $(tela).hidden = tela !== nome;
   fecharMenu();
+  $("abrir-inicio").ariaCurrent = nome === "vazio" ? "page" : null;
+  document.querySelector("main").scrollTop = 0;
   for (const tela of ["videos", "calendario", "resultados"]) $(`abrir-${tela}`).ariaCurrent = tela === nome ? "page" : null;
 }
 
 async function irPara(nome) {
   await salvar();
   atual = null;
+  sessionStorage.removeItem("aberto");
   mostrarTela(nome);
   if (nome === "calendario") mostrarCalendario();
   if (nome === "resultados") mostrarResultados();
@@ -263,7 +310,16 @@ function mostrarResultados() {
     : medidos.length ? "Anote os números de mais um post para comparar."
       : publicados.length ? "Abra um post publicado e anote os números que o LinkedIn mostra."
         : "Quando você publicar um post, anote aqui como ele foi.";
-  $("tabela").hidden = $("nota-interacao").hidden = !medidos.length;
+  $("caixa-tabela").hidden = $("placar").hidden = !medidos.length;
+  const vistas = medidos.reduce((soma, p) => soma + p.visualizacoes, 0), reagiram = medidos.reduce((soma, p) => soma + p.reacoes + p.total_comentarios, 0);
+  $("placar").replaceChildren(...[
+    ["Visualizações", numero(vistas)], ["Reações e comentários", numero(reagiram)],
+    ["Interação média", `${(vistas ? 100 * reagiram / vistas : 0).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`], ["Posts medidos", numero(medidos.length)],
+  ].map(([nome, valor]) => {
+    const caixa = parte("div", "cartao");
+    caixa.append(parte("dt", "", nome), parte("dd", "", valor));
+    return caixa;
+  }));
   $("linhas").replaceChildren(...medidos.map(post => {
     const linha = document.createElement("tr");
     const celulas = Array.from({ length: 5 }, () => linha.insertCell());
@@ -297,6 +353,8 @@ async function abrir(id) {
   atual = id;
   aberta = false;
   const post = posts.find(p => p.id === id);
+  // Recarregar a página volta para o mesmo post. Uma visita nova começa no início.
+  if (post) sessionStorage.setItem("aberto", id); else sessionStorage.removeItem("aberto");
   mostrarTela(post ? "editor" : "vazio");
   if (post) {
     aba = post.situacao;
@@ -313,6 +371,8 @@ async function abrir(id) {
 function mostrarSituacao(post) {
   const publicado = post.situacao === "publicado";
   const data = post.agendado_para ?? "";
+  $("etapa").textContent = ETAPAS[post.situacao][1];
+  $("etapa").dataset.situacao = post.situacao;
   if ($("agendado").value !== data) $("agendado").value = data;
   $("agendado").parentElement.hidden = publicado;
   $("numeros").hidden = !publicado;
@@ -357,6 +417,7 @@ function dicas(texto) {
 function mostrarPrevia() {
   const texto = $("texto").value.trim(), previa = $("previa-texto");
   $("contagem").textContent = `${$("texto").value.length.toLocaleString("pt-BR")} de 3.000 caracteres`;
+  $("quanto").value = $("texto").value.length;
   $("dicas").replaceChildren(...dicas(texto).map(dica => {
     const item = document.createElement("li");
     item.textContent = dica;
@@ -375,7 +436,9 @@ function mostrarPrevia() {
 function mostrarPerfil() {
   $("autor").textContent = perfil.nome || "Seu nome";
   $("descricao").textContent = perfil.descricao || "Seu título profissional";
-  $("inicial").textContent = [...(perfil.nome || "?")][0].toUpperCase();
+  $("perfil-autor").textContent = perfil.nome || "Seu nome";
+  $("perfil-titulo-curto").textContent = perfil.descricao || "Preencha para a prévia";
+  $("perfil-inicial").textContent = $("inicial").textContent = [...(perfil.nome || "?")][0].toUpperCase();
 }
 
 /* Lembretes */
@@ -415,22 +478,34 @@ async function entrar(post) {
   $("texto").focus();
 }
 
-for (const [nome, descricao, texto] of MODELOS) {
+const desenho = formas => `<svg viewBox="0 0 100 84" aria-hidden="true">${formas}</svg>`;
+for (const [i, [nome, descricao, texto]] of MODELOS.entries()) {
   const botao = document.createElement("button"), forte = document.createElement("strong"), linha = document.createElement("span");
   forte.textContent = nome;
   linha.textContent = descricao;
+  botao.innerHTML = desenho(FORMAS[i]);
   botao.append(forte, linha);
   botao.onclick = tentar(() => criar(texto));
   $("modelos").append(botao);
 }
 
 const comVideo = botao("", async () => (await estudio()).criarProjeto(), "com-video"), nomeVideo = document.createElement("strong"), linhaVideo = document.createElement("span");
-nomeVideo.textContent = "Criar um vídeo";
-linhaVideo.textContent = "Grave ou abra um arquivo, corte, legende e leve para o post.";
+nomeVideo.textContent = "Vídeo";
+linhaVideo.textContent = "Corte, legende e poste.";
+comVideo.innerHTML = desenho('<rect x="18" y="16" width="64" height="38" rx="6"/><path d="M45 28v14l12-7z"/><path d="M18 66h22M46 66h36"/>');
 comVideo.append(nomeVideo, linhaVideo);
 $("modelos").append(comVideo);
 
-$("novo").onclick = tentar(async () => { await abrir(null); lembrar(); });
+// Um rascunho vazio que sobrou é reaproveitado.
+const novoPost = tentar(async () => {
+  const vazio = posts.find(p => p.situacao === "rascunho" && !p.texto.trim() && !p.comentario.trim() && !p.midia_nome);
+  if (!vazio) return criar("");
+  await abrir(vazio.id);
+  $("texto").focus();
+});
+$("novo").onclick = $("escrever-agora").onclick = novoPost;
+$("video-agora").onclick = tentar(async () => (await estudio()).criarProjeto());
+$("abrir-inicio").onclick = tentar(async () => { await abrir(null); lembrar(); });
 for (const botao of $("abas").children) botao.onclick = () => { aba = botao.dataset.situacao; mostrarLista(); };
 $("texto").oninput = () => { anotar("texto", $("texto").value); mostrarPrevia(); mostrarLista(); };
 $("form-ideia").onsubmit = evento => {
@@ -630,6 +705,7 @@ $("abrir-perfil").onclick = () => {
 $("form-perfil").onsubmit = tentar(async () => {
   perfil = await pedir("PATCH", "/perfil", { nome: $("perfil-nome").value.trim(), descricao: $("perfil-descricao").value.trim() });
   mostrarPerfil();
+  mostrarLista();
 });
 
 /* Versão online */
@@ -687,7 +763,9 @@ tentar(async () => {
   if (ONLINE) await prepararOnline();
   [posts, ideias, perfil] = await Promise.all([pedir("GET", "/posts"), pedir("GET", "/ideias"), pedir("GET", "/perfil")]);
   mostrarPerfil();
-  await abrir((posts.find(atrasado) ?? posts.find(p => p.situacao === "rascunho"))?.id ?? null);
+  aba = ["rascunho", "agendado", "ideia", "publicado"].find(etapa => daEtapa(etapa).length) ?? "rascunho";
+  const aberto = Number(sessionStorage.getItem("aberto"));
+  await abrir(posts.some(p => p.id === aberto) ? aberto : null);
   lembrar();
   setInterval(() => { lembrar(); mostrarLista(); }, 30000);
 })();

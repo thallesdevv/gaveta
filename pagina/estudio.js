@@ -8,19 +8,19 @@ import {
 
 const $ = id => document.getElementById(id);
 const MINIMO = .2, ALTURA_TIRA = 56, MAXIMO = 15 * 60;
-const CORES = ["#ffffff", "#181b22", "#2350d8", "#ffd166", "#0f7a5a", "#d8432f"];
+const CORES = ["#ffffff", "#10193a", "#3450e6", "#ffd166", "#0f7a5a", "#d8432f"];
 const ESTILOS = {
-  titulo: { nome: "Título", texto: "Seu título aqui", y: .14, tamanho: 84, estilo: "caixa", cor: "#ffffff", fundo: "#181b22", tudo: true, animacao: "nenhuma" },
-  frase: { nome: "Frase", texto: "Escreva uma frase", y: .5, tamanho: 72, estilo: "sombra", cor: "#ffffff", fundo: "#181b22", animacao: "subir" },
-  destaque: { nome: "Destaque", texto: "Preste atenção", y: .5, tamanho: 92, estilo: "caixa", cor: "#ffffff", fundo: "#2350d8", animacao: "surgir", forte: true },
+  titulo: { nome: "Título", texto: "Seu título aqui", y: .14, tamanho: 84, estilo: "caixa", cor: "#ffffff", fundo: "#10193a", tudo: true, animacao: "nenhuma" },
+  frase: { nome: "Frase", texto: "Escreva uma frase", y: .5, tamanho: 72, estilo: "sombra", cor: "#ffffff", fundo: "#10193a", animacao: "subir" },
+  destaque: { nome: "Destaque", texto: "Preste atenção", y: .5, tamanho: 92, estilo: "caixa", cor: "#ffffff", fundo: "#3450e6", animacao: "surgir", forte: true },
 };
-const LEGENDA = { y: .82, tamanho: 54, estilo: "caixa", cor: "#ffffff", fundo: "#181b22", animacao: "nenhuma", legenda: true };
+const LEGENDA = { y: .82, tamanho: 54, estilo: "caixa", cor: "#ffffff", fundo: "#10193a", animacao: "nenhuma", legenda: true };
 const DO_ESTILO = ["x", "y", "tamanho", "fonte", "estilo", "cor", "fundo", "animacao", "destaque"];
 // Cada visual muda de uma vez as cores e a letra do vídeo todo.
 const VISUAIS = {
-  escuro: { nome: "Escuro", cor: "#181b22", letra: "#ffffff", fundo: "#181b22", forte: ["#ffffff", "#2350d8"], destaque: "#ffd166", fonte: "moderna" },
-  claro: { nome: "Claro", cor: "#eef0f4", letra: "#181b22", fundo: "#ffffff", forte: ["#ffffff", "#181b22"], destaque: "#2350d8", fonte: "moderna" },
-  azul: { nome: "Azul", cor: "#12307f", letra: "#ffffff", fundo: "#2350d8", forte: ["#181b22", "#ffd166"], destaque: "#ffd166", fonte: "moderna" },
+  escuro: { nome: "Escuro", cor: "#10193a", letra: "#ffffff", fundo: "#10193a", forte: ["#ffffff", "#3450e6"], destaque: "#ffd166", fonte: "moderna" },
+  claro: { nome: "Claro", cor: "#eef0f4", letra: "#10193a", fundo: "#ffffff", forte: ["#ffffff", "#10193a"], destaque: "#3450e6", fonte: "moderna" },
+  azul: { nome: "Azul", cor: "#12307f", letra: "#ffffff", fundo: "#3450e6", forte: ["#10193a", "#ffd166"], destaque: "#ffd166", fonte: "moderna" },
   verde: { nome: "Verde", cor: "#0b3b2e", letra: "#ffffff", fundo: "#0f5c45", forte: ["#0b3b2e", "#c8f0dc"], destaque: "#ffd166", fonte: "moderna" },
   classico: { nome: "Clássico", cor: "#3a1420", letra: "#ffffff", fundo: "#5c1f33", forte: ["#3a1420", "#f3d9c9"], destaque: "#f3c9a5", fonte: "classica" },
 };
@@ -171,7 +171,7 @@ export function preparar(funcoes) {
   montarTela();
 }
 
-const novoProjeto = nome => ({ nome, formato: "4:5", fundo: "desfoque", cor: "#181b22", barra: false, corBarra: "#2350d8", musica: null, trechos: [], textos: [] });
+const novoProjeto = nome => ({ nome, formato: "4:5", fundo: "desfoque", cor: "#10193a", barra: false, corBarra: "#3450e6", musica: null, trechos: [], textos: [] });
 
 export async function criarProjeto({ nome = "Meu vídeo", post = null, lista = [] } = {}) {
   const id = await loja("projetos", l => l.add({ post, alterado: Date.now(), projeto: novoProjeto(nome), capa: null }));
@@ -757,6 +757,7 @@ function mostrarLinha() {
     linhas[linha].fim = ate;
     el.style.top = `${linha * 30}px`;
     el.classList.toggle("fora", de >= total);
+    el.classList.toggle("legenda", !!texto.legenda);
     el.append(elemento("span", "", texto.texto.replaceAll("\n", " ") || "Texto vazio"));
     el.onpointerdown = e => moverTexto(e, texto);
     pontas(el, (e, lado) => esticarTexto(e, texto, lado));

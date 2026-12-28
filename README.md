@@ -5,7 +5,7 @@ de vídeo. No computador, roda em Python puro, sem instalar mais nada.
 
 **Use agora:** https://gaveta-lovat.vercel.app
 
-<img src="tela.jpg" width="640" alt="Calendário do Gaveta com posts publicados e agendados, em dados de exemplo">
+<img src="tela.jpg" width="640" alt="Tela inicial do Gaveta, com as gavetas de ideias, rascunhos, agendados e publicados, em dados de exemplo">
 
 ## O que faz
 
