@@ -1661,13 +1661,22 @@ function pararDeOuvir() {
   $("legendas-ouvir").disabled = $("legendas-por").disabled = $("legendas-arquivo").disabled = false;
 }
 
+const mostrarAndamento = nome => (texto, parte) => {
+  $(`${nome}-estado`).textContent = texto;
+  if (parte == null) $(`${nome}-progresso`).removeAttribute("value"); else $(`${nome}-progresso`).value = parte;
+};
+
 async function ouvirLegendas() {
-  const dizer = (texto, parte) => {
-    $("legendas-estado").textContent = texto;
-    if (parte == null) $("legendas-progresso").removeAttribute("value"); else $("legendas-progresso").value = parte;
-  };
   $("legendas-ouvindo").hidden = false;
   $("legendas-ouvir").disabled = $("legendas-por").disabled = $("legendas-arquivo").disabled = true;
+  const legendas = await ouvirFala(mostrarAndamento("legendas"));
+  if (!legendas) return;
+  porLegendas(legendas);
+  avisar("Legendas prontas. Confira a lista ao lado, porque nomes e palavras parecidas podem sair errados.", true);
+}
+
+// Devolve as legendas do que é falado no vídeo, ou nada se a pessoa parar antes.
+async function ouvirFala(dizer) {
   dizer("Preparando o som…");
   const meu = ouvinte = new Worker("/voz/legendar.js", { type: "module" });
   try {
@@ -1687,10 +1696,92 @@ async function ouvirLegendas() {
       meu.postMessage(pedacos);
     });
     if (!palavras.length) throw new Error("Não consegui entender a fala. Cole o texto no lugar.");
-    porLegendas(legendasDasPalavras(palavras));
-    avisar("Legendas prontas. Confira a lista ao lado, porque nomes e palavras parecidas podem sair errados.", true);
+    return legendasDasPalavras(palavras);
   } finally {
     if (ouvinte === meu) pararDeOuvir(); else meu.terminate();
+  }
+}
+
+/* Editar para mim */
+
+let editor = null;
+
+function abrirEditar() {
+  pausar();
+  $("editar-pausas").checked = $("editar-voz").checked = true;
+  $("editar-legendas").checked = !projeto.textos.some(t => t.legenda);
+  $("editar-alternar").checked = false;
+  $("editar-titulo-texto").value = "";
+  $("janela-editar").showModal();
+  conferirFala();
+}
+
+// Sem fala, só o título faz sentido.
+function conferirFala() {
+  if (!projeto || !$("janela-editar").open || editor) return;
+  const lendo = projeto.trechos.some(t => t.tipo === "video" && !arquivos.get(t.arquivo).lido), fala = !lendo && falasDaLinha().length > 0;
+  const noVideo = fala && acharPausas(PAUSA_MEDIA).falando;
+  for (const [id, pode] of [["pausas", noVideo], ["alternar", noVideo && $("editar-pausas").checked], ["voz", noVideo], ["legendas", fala]]) $(`editar-${id}`).disabled = !pode;
+  $("editar-fala").textContent = lendo ? "O som ainda está sendo lido. Espere um pouco." : fala ? "" : "Não ouvi nenhuma fala neste vídeo, então só o título pode entrar.";
+  const pede = id => $(`editar-${id}`).checked && !$(`editar-${id}`).disabled;
+  $("editar-comecar").disabled = lendo || !(pede("pausas") || pede("voz") || pede("legendas") || $("editar-titulo-texto").value.trim());
+  if (lendo) setTimeout(conferirFala, 500);
+}
+
+// Faz tudo em sequência e deixa como um passo só, para Desfazer voltar de uma vez.
+async function editarParaMim() {
+  const quer = Object.fromEntries(["pausas", "alternar", "voz", "legendas"].map(id => [id, $(`editar-${id}`).checked && !$(`editar-${id}`).disabled]));
+  const titulo = $("editar-titulo-texto").value.trim(), dizer = mostrarAndamento("editar"), antes = passado[ponto], feito = [], problemas = [];
+  const meu = editor = new AbortController(), parou = new Promise((_, errado) => { meu.signal.onabort = () => errado(new Cancelado()); });
+  parou.catch(() => {});
+  $("editar-escolhas").hidden = true;
+  $("editar-andamento").hidden = false;
+  try {
+    if (quer.pausas) {
+      dizer("Cortando as pausas…");
+      const achadas = acharPausas(PAUSA_MEDIA);
+      if (achadas.quantas) { cortarPausas(achadas, quer.alternar); feito.push(`${contaDePausas(achadas.quantas)} (menos ${segundos(achadas.ganho)})`); } else feito.push("não havia pausas para cortar");
+    }
+    if (quer.voz) {
+      dizer("Melhorando a voz…");
+      projeto.voz ??= "media";
+      registrar(false);
+      await Promise.race([prepararVoz(), parou]);
+      feito.push("a voz foi melhorada");
+    }
+    if (quer.legendas) {
+      try {
+        const legendas = await Promise.race([ouvirFala(dizer), parou]);
+        porLegendas(legendas);
+        feito.push("as legendas entraram");
+      } catch (erro) { if (erro instanceof Cancelado) throw erro; problemas.push(erro.message); }
+    }
+    if (titulo) {
+      const texto = novoTexto(ESTILOS.titulo, { texto: titulo, tudo: false, animacao: "subir", de: 0, ate: Math.min(4, duracaoTotal(projeto)) });
+      projeto.textos.push(texto);
+      escolhido = { tipo: "texto", id: texto.id };
+      registrar();
+      feito.push("o título entrou");
+    }
+    const lugar = passado.lastIndexOf(antes);
+    if (lugar >= 0 && lugar < passado.length - 1) passado.splice(lugar + 1, passado.length - lugar - 2);
+    ponto = passado.length - 1;
+    mostrarTudo();
+    buscar(titulo ? .6 : 0);
+    const resumo = feito.length ? `Pronto: ${feito.join(", ")}. ` : "";
+    avisar(problemas.length ? `${resumo}Faltaram as legendas. ${problemas.join(" ")}` : `${resumo}${quer.legendas ? "Confira as legendas, porque nomes podem sair errados. " : ""}Para voltar tudo, use Desfazer.`, !problemas.length);
+  } catch (erro) {
+    // Parou no meio: volta ao que era.
+    const lugar = passado.lastIndexOf(antes);
+    if (projeto && lugar >= 0) { voltarPara(lugar); passado.length = lugar + 1; mostrarTudo(); }
+    if (!(erro instanceof Cancelado)) throw erro;
+    avisar("Parei, e o vídeo ficou como estava.", true);
+  } finally {
+    editor = null;
+    pararDeOuvir();
+    $("editar-escolhas").hidden = false;
+    $("editar-andamento").hidden = true;
+    $("janela-editar").close();
   }
 }
 
@@ -1892,17 +1983,18 @@ async function porCapa() {
 
 /* Pausas */
 
-const tamanhoDaPausa = () => Number($("janela-pausas").querySelector(":checked").value);
+const PAUSA_MEDIA = .7, tamanhoDaPausa = () => Number($("janela-pausas").querySelector(":checked").value);
 
-function acharPausas() {
+function acharPausas(pausa = tamanhoDaPausa()) {
   const fica = new Map();
-  let quantas = 0, ganho = 0;
+  let quantas = 0, ganho = 0, falando = false;
   for (const trecho of projeto.trechos) {
     const onda = arquivos.get(trecho.arquivo)?.onda;
     if (trecho.tipo !== "video" || !trecho.volume || !onda) continue;
-    const falas = acharFalas(onda, trecho.inicio, trecho.fim, tamanhoDaPausa());
+    const falas = acharFalas(onda, trecho.inicio, trecho.fim, pausa);
     // Sem nenhuma fala, o trecho deve ser só imagem: fica inteiro.
     if (!falas.length) continue;
+    falando = true;
     if (falas[0].de - trecho.inicio < .2) falas[0].de = trecho.inicio;
     if (trecho.fim - falas.at(-1).ate < .2) falas.at(-1).ate = trecho.fim;
     const sobra = trecho.fim - trecho.inicio - falas.reduce((soma, f) => soma + f.ate - f.de, 0);
@@ -1911,7 +2003,7 @@ function acharPausas() {
     ganho += sobra / trecho.velocidade;
     fica.set(trecho.id, falas);
   }
-  return { fica, quantas, ganho };
+  return { fica, quantas, ganho, falando };
 }
 
 function contarPausas() {
@@ -1922,17 +2014,26 @@ function contarPausas() {
   if (lendo && $("janela-pausas").open) setTimeout(() => projeto && $("janela-pausas").open && contarPausas(), 500);
 }
 
-function tirarPausas() {
-  const { fica, quantas } = acharPausas(), origem = new Map(), lugar = localizar(projeto, tempo);
+// Com "alternar", a imagem fica um pouco mais perto a cada corte, para o pulo não incomodar.
+function cortarPausas({ fica }, alternar = false) {
+  const origem = new Map(), lugar = localizar(projeto, tempo);
   projeto.trechos = projeto.trechos.flatMap(trecho => (fica.get(trecho.id) ?? [null]).map((fala, i, todas) => {
     if (!fala) return trecho;
     const pedaco = { ...structuredClone(trecho), inicio: fala.de, fim: fala.ate, movimento: trecho.movimento && todas.length === 1 };
     if (i) { Object.assign(pedaco, { id: crypto.randomUUID(), transicao: "nenhuma" }); origem.set(pedaco.id, trecho.id); }
+    if (alternar && i % 2) pedaco.zoom = trecho.zoom * 1.12;
     return pedaco;
   }));
   escolhido = null;
   registrar(true, origem);
   buscar(lugar ? Math.min(lugar.comeco, duracaoTotal(projeto)) : 0);
+}
+
+const contaDePausas = n => n === 1 ? "uma pausa saiu" : `${n} pausas saíram`;
+
+function tirarPausas() {
+  const achadas = acharPausas(), { quantas } = achadas;
+  cortarPausas(achadas);
   $("janela-pausas").close();
   avisar(`${quantas === 1 ? "Uma pausa saiu" : `${quantas} pausas saíram`}. Para voltar, use Desfazer.`, true);
 }
@@ -2212,7 +2313,7 @@ function mostrarTudo(refazerPainel = true) {
   $("desfazer").disabled = !ponto;
   $("refazer").disabled = ponto === passado.length - 1;
   $("gerar").disabled = $("tocar").disabled = $("dividir").disabled = !tem;
-  for (const id of ["legendas", "narracao", "pausas", "voz", "capa", ...Object.keys(MARCAS)]) $(`mais-${id}`).disabled = !tem;
+  for (const id of ["editar", "legendas", "narracao", "pausas", "voz", "capa", ...Object.keys(MARCAS)]) $(`mais-${id}`).disabled = !tem;
   $("duplicar-item").disabled = !item || ["musica", "camera", "fala"].includes(escolhido.tipo);
   $("excluir-item").disabled = !item;
   mostrarLinha();
@@ -2392,6 +2493,12 @@ function montarTela() {
     $("escolher-figura").value = "";
     if (imagem) await adicionarFigura(imagem);
   });
+  ligar("mais-editar", abrirEditar);
+  $("janela-editar").oninput = conferirFala;
+  $("janela-editar").onclose = () => editor?.abort();
+  $("editar-comecar").onclick = seguro(editarParaMim);
+  $("editar-parar").onclick = () => editor?.abort();
+  ligar("editar-fechar", () => $("janela-editar").close());
   ligar("mais-pausas", () => { pausar(); $("janela-pausas").showModal(); contarPausas(); });
   $("janela-pausas").onchange = contarPausas;
   $("pausas-tirar").onclick = seguro(tirarPausas);
@@ -2521,7 +2628,7 @@ function montarTela() {
 
   new ResizeObserver(() => projeto && mostrarAlca()).observe($("cena"));
   addEventListener("visibilitychange", () => { if (document.hidden && projeto) { pausar(); salvar().catch(erro => avisar(erro.message)); } });
-  addEventListener("beforeunload", evento => { if (geracao || gravacao || ouvinte) evento.preventDefault(); });
+  addEventListener("beforeunload", evento => { if (geracao || gravacao || ouvinte || editor) evento.preventDefault(); });
   addEventListener("keydown", tecla);
 }
 

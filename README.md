@@ -40,6 +40,8 @@ e publicar no LinkedIn, Instagram, Facebook, YouTube Shorts e TikTok. No computa
 - **Legendas automáticas:** ouve a fala e escreve, com o tempo de cada palavra.
 - **Zoom em um ponto, setas e contornos**, para mostrar o detalhe certo.
 - **Esconder** um e-mail ou uma senha que apareceu na tela.
+- **Editar para mim:** um botão corta as pausas, melhora a voz, cria as legendas e põe
+  um título. Desfazer volta tudo de uma vez.
 - **Narração:** uma voz do ElevenLabs lê o seu texto, e as legendas saem junto, no
   tempo certo. Cada pessoa usa a própria conta, e a chave fica só no navegador dela.
   Também dá para abrir um áudio pronto.

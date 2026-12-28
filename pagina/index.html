@@ -249,6 +249,7 @@
     <button class="forte" id="gerar">Gerar vídeo</button>
   </div>
   <nav id="estudio-mais" aria-label="Adicionar ao vídeo">
+    <button id="mais-editar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L15 9M13 7l4 4M18 3v4M16 5h4M7 4v3M5.500 5.500h3M19 14v3M17.500 15.500h3"/></svg>Editar para mim</button>
     <h2>Mídia</h2>
     <button id="mais-midia"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.500"/><path d="M10 9.500v5l4.500-2.500z"/></svg>Vídeo ou imagem</button>
     <button id="mais-tela"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>Gravar a tela</button>
@@ -362,6 +363,33 @@
     <button class="discreto" id="legendas-fechar">Fechar</button>
   </div>
   <input type="file" id="escolher-srt" accept=".srt,.vtt" hidden>
+</dialog>
+
+<dialog id="janela-editar" aria-labelledby="editar-titulo">
+  <h2 id="editar-titulo">Editar para mim</h2>
+  <div id="editar-escolhas">
+    <p>Escolha o que fazer. Depois você muda o que quiser, e Desfazer volta tudo de uma vez.</p>
+    <fieldset>
+      <legend>O que fazer</legend>
+      <label><input type="checkbox" id="editar-pausas"> Cortar as pausas da fala</label>
+      <label class="dentro"><input type="checkbox" id="editar-alternar"> Aproximar a imagem a cada corte</label>
+      <label><input type="checkbox" id="editar-voz"> Melhorar a voz e tirar o ruído</label>
+      <label><input type="checkbox" id="editar-legendas"> Criar as legendas</label>
+    </fieldset>
+    <p class="nota">Na primeira vez, as legendas baixam cerca de 80 MB. O vídeo não sai deste aparelho.</p>
+    <label for="editar-titulo-texto">Título no começo, se quiser</label>
+    <input id="editar-titulo-texto" maxlength="80" autocomplete="off" placeholder="Como eu organizo meus posts">
+    <p id="editar-fala" role="status"></p>
+    <div class="acoes">
+      <button class="forte" id="editar-comecar">Editar</button>
+      <button class="discreto" id="editar-fechar">Fechar</button>
+    </div>
+  </div>
+  <div id="editar-andamento" hidden>
+    <progress id="editar-progresso" max="1" aria-label="Progresso da edição"></progress>
+    <p id="editar-estado" role="status"></p>
+    <div class="acoes"><button id="editar-parar">Parar</button></div>
+  </div>
 </dialog>
 
 <dialog id="janela-narracao" aria-labelledby="narracao-titulo">
