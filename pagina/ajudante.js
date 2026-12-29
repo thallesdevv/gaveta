@@ -182,6 +182,7 @@
       if (outras.length) sugerir(outras);
     }
     conversa.scrollTop = minha.offsetTop - 12;
+    if (certa) (innerWidth >= 700 ? $("duvida") : conversa).focus({ preventScroll: true });
   }
 
   function abrirAjudante() {
@@ -192,7 +193,8 @@
     const daqui = RESPOSTAS.filter(r => r.tela === telaAtual()), resto = RESPOSTAS.filter(r => r.tela === "inicio" && !daqui.includes(r));
     sugerir([...daqui, ...resto].slice(0, 5));
     conversa.scrollTop = conversa.scrollHeight;
-    if (innerWidth >= 700) $("duvida").focus();
+    // No celular, o campo abriria o teclado por cima das respostas.
+    $(innerWidth >= 700 ? "duvida" : "ajudante-fechar").focus();
   }
   function fechar() {
     calar();

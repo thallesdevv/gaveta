@@ -9,6 +9,7 @@ import argparse
 import json
 import re
 import shutil
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -109,6 +110,13 @@ class Pedido(BaseHTTPRequestHandler):
             self._json({"erro": str(erro)}, HTTPStatus.NOT_FOUND)
         except ValueError as erro:
             self._json({"erro": str(erro)}, HTTPStatus.BAD_REQUEST)
+        except ConnectionError:
+            self.close_connection = True  # A página foi fechada no meio do pedido.
+        except (sqlite3.Error, OSError) as erro:
+            print(f"Erro ao guardar os dados: {erro}", file=sys.stderr)
+            self.close_connection = True
+            mensagem = "o computador não conseguiu ler ou guardar os dados. Veja se há espaço no disco"
+            self._json({"erro": mensagem}, HTTPStatus.INTERNAL_SERVER_ERROR)
 
     def _conferir_origem(self) -> None:
         """Impede que outros sites leiam ou alterem os posts."""
@@ -230,7 +238,28 @@ class Pedido(BaseHTTPRequestHandler):
         arquivo = self.server.midias / (post["midia_arquivo"] or "")
         if not post["midia_arquivo"] or not arquivo.is_file():
             raise Erro(HTTPStatus.NOT_FOUND, "este post não tem mídia")
-        self._enviar(arquivo.read_bytes(), post["midia_tipo"])
+        tamanho = arquivo.stat().st_size
+        inicio, fim, codigo, extras = 0, tamanho - 1, HTTPStatus.OK, {"Accept-Ranges": "bytes"}
+        # Para avançar um vídeo, o navegador pede só um pedaço dele.
+        pedaco = re.fullmatch(r"bytes=(\d{1,15})-(\d{0,15})", self.headers.get("Range", ""))
+        if pedaco and int(pedaco[1]) < tamanho:
+            inicio = int(pedaco[1])
+            fim = min(int(pedaco[2] or fim), fim)
+            if fim >= inicio:
+                codigo = HTTPStatus.PARTIAL_CONTENT
+                extras["Content-Range"] = f"bytes {inicio}-{fim}/{tamanho}"
+            else:
+                inicio, fim = 0, tamanho - 1
+        with arquivo.open("rb") as entrada:
+            entrada.seek(inicio)
+            falta = fim - inicio + 1
+            self._cabecalhos(post["midia_tipo"], falta, codigo, extras)
+            try:
+                while falta and (parte := entrada.read(min(falta, 1 << 20))):
+                    self.wfile.write(parte)
+                    falta -= len(parte)
+            except ConnectionError:
+                pass  # O navegador já tinha o que queria.
 
     def _enviar_copia(self) -> None:
         """Manda um ZIP com os textos e as mídias, igual ao da versão online."""
@@ -328,9 +357,20 @@ class Pedido(BaseHTTPRequestHandler):
     def _enviar(
         self, corpo: bytes, tipo: str, codigo: HTTPStatus = HTTPStatus.OK
     ) -> None:
+        self._cabecalhos(tipo, len(corpo), codigo)
+        try:
+            self.wfile.write(corpo)
+        except ConnectionError:
+            pass  # A pessoa fechou a página antes do fim.
+
+    def _cabecalhos(
+        self, tipo: str, tamanho: int, codigo: HTTPStatus, extras: dict[str, str] | None = None
+    ) -> None:
         self.send_response(codigo)
         self.send_header("Content-Type", tipo)
-        self.send_header("Content-Length", str(len(corpo)))
+        self.send_header("Content-Length", str(tamanho))
+        for nome, valor in (extras or {}).items():
+            self.send_header(nome, valor)
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header(
@@ -345,10 +385,6 @@ class Pedido(BaseHTTPRequestHandler):
         self.send_header("Cross-Origin-Opener-Policy", "same-origin")
         self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
         self.end_headers()
-        try:
-            self.wfile.write(corpo)
-        except ConnectionError:
-            pass  # A pessoa fechou a página antes do fim.
 
 
 def main() -> None:

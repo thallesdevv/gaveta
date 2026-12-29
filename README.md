@@ -125,9 +125,17 @@ O servidor só aceita conexões deste computador e recusa pedidos de outros site
 
 ## Testes
 
+Rodam sozinhos no GitHub a cada envio, em [testes.yml](.github/workflows/testes.yml).
+
 ```bash
 python -m unittest discover -s testes -t .
 node --test testes/online.test.mjs testes/roteiro.test.mjs
 ```
 
 O segundo testa a cópia da versão online e as cenas do vídeo, e precisa do Node 22 ou mais recente.
+
+## Se uma versão nova der problema
+
+Na Vercel, abra o projeto, escolha uma publicação anterior e use "Instant Rollback".
+O site volta em segundos, e os posts não mudam, porque ficam no navegador de cada
+pessoa. Depois, desfaça a mudança com `git revert` e envie de novo.

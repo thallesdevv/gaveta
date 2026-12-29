@@ -69,6 +69,10 @@
       <button id="proximo" hidden><span>Próximo post</span><strong></strong><span></span></button>
     </div>
     <p id="lembrete-copia" hidden>Baixe uma cópia. <a href="/api/copia" download>Baixar cópia</a></p>
+    <div id="procura" hidden>
+      <input type="search" id="busca" maxlength="100" autocomplete="off" aria-label="Procurar nos posts e nas ideias" placeholder="Procurar nos posts e nas ideias">
+      <p id="achados" role="status"></p>
+    </div>
     <div id="armario" role="group" aria-label="Situação dos posts"></div>
     <div id="posts-da-etapa" class="cartao">
       <h3 id="nome-gaveta"></h3>
@@ -220,7 +224,7 @@
     <div class="acoes"><button class="forte">Salvar</button><button type="button" class="leve" id="fechar-perfil">Cancelar</button></div>
   </form>
 </dialog>
-<section id="estudio" aria-label="Editor de vídeo" hidden>
+<section id="estudio" aria-label="Editor de vídeo" tabindex="-1" hidden>
   <div id="estudio-topo">
     <button class="icone" id="estudio-voltar" aria-label="Voltar" title="Voltar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
     <input id="projeto-nome" maxlength="80" autocomplete="off" aria-label="Nome do vídeo">
@@ -278,7 +282,7 @@
       <div id="modelos-video"></div>
     </div>
   </div>
-  <div id="painel"></div>
+  <div id="painel" tabindex="-1"></div>
   <div id="controles">
     <button class="icone" id="tocar" aria-label="Tocar (espaço)"><svg class="toca" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg><svg class="pausa" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button>
     <span id="relogio"><span id="agora">0:00,0</span> <span>/ <span id="total">0:00,0</span></span></span>
@@ -401,7 +405,10 @@
 <dialog id="janela-roteiro" aria-labelledby="roteiro-titulo">
   <h2 id="roteiro-titulo">Transformar o texto em vídeo</h2>
   <div id="roteiro-partes">
-    <canvas id="roteiro-tela" width="540" height="675" role="img" aria-label="Prévia do vídeo"></canvas>
+    <div id="roteiro-previa">
+      <canvas id="roteiro-tela" width="540" height="675" role="img" aria-label="Prévia do vídeo"></canvas>
+      <button class="discreto" id="roteiro-pausar">Pausar prévia</button>
+    </div>
     <div>
       <fieldset id="roteiro-visual"><legend>Visual</legend></fieldset>
       <fieldset><legend>Cenas</legend><ul id="roteiro-cenas"></ul></fieldset>
@@ -485,7 +492,7 @@
     <input id="duvida" maxlength="200" autocomplete="off" aria-label="Sua dúvida" placeholder="Como coloco legenda?">
     <button class="forte" aria-label="Perguntar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
   </form>
-  <p>Respostas prontas sobre o Gaveta. <button class="discreto" id="rever">Ver as boas-vindas</button></p>
+  <p>Respostas prontas sobre o Gaveta. <button class="discreto" id="rever">Ver as boas-vindas</button> <a href="https://github.com/thallesdevv/gaveta/issues/new" target="_blank" rel="noopener">Avisar um problema</a></p>
 </section>
 
 <dialog id="vindas" aria-labelledby="vindas-titulo">

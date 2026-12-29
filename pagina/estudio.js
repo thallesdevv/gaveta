@@ -95,7 +95,24 @@ async function loja(nome, acao) {
 
 const usados = p => new Set([...p.trechos.flatMap(t => [t.arquivo, t.camera?.arquivo]), ...p.textos.map(t => t.arquivo), ...(p.falas ?? []).map(f => f.arquivo), p.musica?.arquivo].filter(Boolean));
 
+// Um vídeo só abre em uma aba por vez: em duas, a última a salvar apagaria o trabalho da outra.
+let soltarTrava = null;
+const travaDe = id => `video-${id}`;
+const travas = async () => (await navigator.locks?.query())?.held.map(t => t.name) ?? [];
+function travar(id) {
+  if (!navigator.locks) return;
+  return new Promise((certo, errado) => {
+    navigator.locks.request(travaDe(id), { ifAvailable: true }, trava => {
+      if (!trava) return errado(new Error("Este vídeo já está aberto em outra aba. Feche lá para editar aqui."));
+      certo();
+      return new Promise(soltar => { soltarTrava = soltar; });
+    }).catch(errado);
+  });
+}
+
 async function limparArquivos(projetos) {
+  // Outra aba ainda pode desfazer e precisar de um arquivo que tirou.
+  if ((await travas()).some(nome => nome.startsWith("video-"))) return;
   const emUso = new Set(projetos.flatMap(r => [...usados(r.projeto)])), ontem = Date.now() - 86400000;
   for (const id of await loja("arquivos", l => l.getAllKeys())) {
     if (emUso.has(id)) continue;
@@ -125,6 +142,7 @@ function botao(texto, acao, classe = "") {
   const novo = elemento("button", classe, texto);
   novo.type = "button";
   novo.onclick = seguro(acao);
+  novo.dataset.chave = texto;
   return novo;
 }
 
@@ -147,6 +165,7 @@ export async function mostrarVideos() {
         excluir.textContent = "Excluir mesmo?";
         return;
       }
+      if ((await travas()).includes(travaDe(r.id))) throw new Error("Este vídeo está aberto em outra aba. Feche lá antes de excluir.");
       await loja("projetos", l => l.delete(r.id));
       await mostrarVideos();
     }, "discreto perigo");
@@ -204,21 +223,37 @@ export function preparar(funcoes) {
 
 const novoProjeto = nome => ({ nome, formato: "4:5", fundo: "desfoque", cor: "#10193a", barra: false, corBarra: "#3450e6", musica: null, trechos: [], textos: [] });
 
-export async function criarProjeto({ nome = "Meu vídeo", post = null, lista = [] } = {}) {
-  const id = await loja("projetos", l => l.add({ post, alterado: Date.now(), projeto: novoProjeto(nome), capa: null }));
-  await abrirProjeto(id);
-  if (lista.length) await adicionar(lista);
+export async function criarProjeto({ nome = "Meu vídeo", post = null, midia = null, lista = [] } = {}) {
+  const id = await loja("projetos", l => l.add({ post, midia, alterado: Date.now(), projeto: novoProjeto(nome), capa: null }));
+  if (await abrirProjeto(id) !== false && lista.length) await adicionar(lista);
 }
 
 // Abre o vídeo que já nasceu deste post, ou começa outro com o arquivo dele.
-export async function editarDoPost(post, nome, buscar) {
-  const projetos = await loja("projetos", l => l.getAll()), dele = projetos.filter(r => r.post === post).at(-1);
+// "video" é o arquivo que está no post agora. Se ele foi trocado, o projeto antigo não serve mais.
+export async function editarDoPost(post, nome, video, buscar) {
+  const projetos = await loja("projetos", l => l.getAll());
+  const dele = projetos.filter(r => r.post === post && (!video || r.midia === undefined || r.midia === video)).at(-1);
   if (dele) return abrirProjeto(dele.id);
   const arquivo = await buscar();
-  await criarProjeto({ nome, post, lista: arquivo ? [arquivo] : [] });
+  await criarProjeto({ nome, post, midia: video, lista: arquivo ? [arquivo] : [] });
 }
 
+let abrindo = false;
 async function abrirProjeto(id) {
+  if (abrindo || !$("estudio").hidden) return false;
+  abrindo = true;
+  try {
+    await travar(id);
+    await carregarProjeto(id);
+  } catch (erro) {
+    if ($("estudio").hidden) { registro = projeto = null; soltarTrava?.(); }
+    throw erro;
+  } finally {
+    abrindo = false;
+  }
+}
+
+async function carregarProjeto(id) {
   registro = await loja("projetos", l => l.get(id));
   if (!registro) throw new Error("Este vídeo não existe mais.");
   projeto = registro.projeto;
@@ -241,6 +276,9 @@ async function abrirProjeto(id) {
   $("projeto-nome").value = projeto.nome;
   $("estudio").hidden = false;
   document.body.classList.add("editando");
+  // A página fica por baixo do editor, então o teclado não passa por ela.
+  for (const parte of document.querySelectorAll("aside, main")) parte.inert = true;
+  $("estudio").focus();
   avisar(antes > projeto.trechos.length ? "Uma parte do vídeo não foi encontrada neste navegador." : podeGerar() ? "" : "Este navegador deixa editar, mas não gera o vídeo final. Use o Chrome ou o Edge no computador.");
   ajustarZoom();
   mostrarTudo();
@@ -253,6 +291,7 @@ async function fechar() {
   await salvar(true);
   $("estudio").hidden = true;
   document.body.classList.remove("editando");
+  for (const parte of document.querySelectorAll("aside, main")) parte.inert = false;
   for (const el of videos.values()) soltarVideo(el);
   videos.clear();
   for (const som of [musica, vozLimpa, ...narradores.values()]) som.removeAttribute("src");
@@ -260,6 +299,7 @@ async function fechar() {
   for (const arquivo of arquivos.values()) for (const url of [arquivo.url, arquivo.voz?.url]) if (url) URL.revokeObjectURL(url);
   arquivos.clear();
   registro = projeto = null;
+  soltarTrava?.();
 }
 
 function avisar(mensagem, bom = false) {
@@ -275,7 +315,7 @@ function salvar(comCapa) {
   if (!registro) return Promise.resolve();
   const alvo = registro;
   Object.assign(alvo, { projeto: JSON.parse(JSON.stringify(projeto)), alterado: Date.now() });
-  const gravar = () => loja("projetos", l => l.put(alvo)).then(() => { $("estudio-salvo").textContent = "Salvo"; });
+  const gravar = () => loja("projetos", l => l.put(alvo)).then(() => { $("estudio-salvo").textContent = "Salvo"; }, erro => { $("estudio-salvo").textContent = "Não salvo"; throw erro; });
   if (!comCapa || !projeto.trechos.length) return gravar();
   const palco = $("palco"), menor = document.createElement("canvas");
   menor.height = 320;
@@ -323,7 +363,7 @@ function registrar(refazerPainel = true, origem) {
     ponto = passado.length - 1;
     $("estudio-salvo").textContent = "Salvando…";
     clearTimeout(esperaSalvar);
-    esperaSalvar = setTimeout(() => salvar().catch(erro => { $("estudio-salvo").textContent = "Não salvo"; avisar(erro.message); }), 400);
+    esperaSalvar = setTimeout(() => salvar().catch(erro => avisar(erro.message)), 400);
   }
   mostrarTudo(refazerPainel);
 }
@@ -396,7 +436,7 @@ async function guardar(blob, tipo) {
 
 const novoTrecho = (tipo, dados) => ({ id: crypto.randomUUID(), tipo, arquivo: null, inicio: 0, fim: 4, velocidade: 1, volume: 1, encaixe: "caber", zoom: 1, x: 0, y: 0, movimento: false, transicao: "nenhuma", ...dados });
 
-// "filmagem" é a câmera gravada junto com a tela.
+// "filmagem" é a câmera gravada junto com a tela. Devolve se tudo entrou.
 async function adicionar(lista, filmagem) {
   pausar();
   const erros = [];
@@ -431,6 +471,7 @@ async function adicionar(lista, filmagem) {
   if (vazio) { tempo = 0; ajustarZoom(); } else if (ultimoTrecho) tempo = comecoDe(ultimoTrecho);
   registrar();
   prepararVoz().catch(() => {});
+  return !erros.length;
 }
 
 /* Post que vira vídeo */
@@ -495,25 +536,31 @@ function mudarRoteiro() {
 
 // A prévia toca em repetição. Quem prefere menos movimento vê as cenas paradas, uma por vez.
 function tocarRoteiro() {
-  const ctx = $("roteiro-tela").getContext("2d"), parado = matchMedia("(prefers-reduced-motion: reduce)").matches, comeco = performance.now();
+  const ctx = $("roteiro-tela").getContext("2d"), parado = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let t = 0, antes = performance.now(), pausada = false;
+  const mostrarPausa = () => { $("roteiro-pausar").textContent = pausada ? "Tocar prévia" : "Pausar prévia"; };
+  $("roteiro-pausar").onclick = () => { pausada = !pausada; mostrarPausa(); };
+  mostrarPausa();
   const passo = agora => {
     if (!$("janela-roteiro").open || !roteiro) return;
     const total = duracaoTotal(roteiro.previa);
     if (total) {
-      let t = (agora - comeco) / 1000 % total;
-      if (parado) { const lugar = localizar(roteiro.previa, t); t = lugar.comeco + duracaoDe(lugar.trecho) / 2; }
-      const { trecho, indice } = localizar(roteiro.previa, t), quadroDe = quem => quem?.tipo === "imagem" ? roteiro.quadro : null;
-      desenhar(ctx, roteiro.previa, t, quadroDe(trecho), { anterior: quadroDe(roteiro.previa.trechos[indice - 1]) });
+      t = (t + (pausada ? 0 : (agora - antes) / 1000)) % total;
+      let ponto_ = t;
+      if (parado) { const lugar = localizar(roteiro.previa, t); ponto_ = lugar.comeco + duracaoDe(lugar.trecho) / 2; }
+      const { trecho, indice } = localizar(roteiro.previa, ponto_), quadroDe = quem => quem?.tipo === "imagem" ? roteiro.quadro : null;
+      desenhar(ctx, roteiro.previa, ponto_, quadroDe(trecho), { anterior: quadroDe(roteiro.previa.trechos[indice - 1]) });
     }
+    antes = agora;
     requestAnimationFrame(passo);
   };
   requestAnimationFrame(passo);
 }
 
-export async function transformarPost({ post, nome, texto, autor, imagem }) {
+export async function transformarPost({ post, midia, nome, texto, autor, imagem }) {
   const cenas = cenasDoTexto(texto);
   if (!cenas.length) throw new Error("O post só tem links ou hashtags. Escreva uma frase para virar vídeo.");
-  roteiro = { post, nome, autor, imagem, cenas, falta: /\[[^\]\n]+\]/.test(texto), quadro: imagem && await abrirImagem(imagem).catch(() => null) };
+  roteiro = { post, midia, nome, autor, imagem, cenas, falta: /\[[^\]\n]+\]/.test(texto), quadro: imagem && await abrirImagem(imagem).catch(() => null) };
   let soma = 0;
   $("roteiro-cenas").replaceChildren(...cenas.map((cena, i) => {
     const linha = elemento("li"), rotulo = elemento("label"), marca = elemento("input");
@@ -536,9 +583,9 @@ export async function transformarPost({ post, nome, texto, autor, imagem }) {
 async function criarDoRoteiro() {
   $("roteiro-criar").disabled = true;
   try {
-    const { post, nome, imagem, quadro } = roteiro;
+    const { post, midia, nome, imagem, quadro } = roteiro;
     const novo = lerRoteiro(quadro && $("roteiro-imagem").checked && (await guardar(imagem, "imagem")).id);
-    const id = await loja("projetos", l => l.add({ post, alterado: Date.now(), projeto: { ...novo, nome }, capa: null }));
+    const id = await loja("projetos", l => l.add({ post, midia, alterado: Date.now(), projeto: { ...novo, nome }, capa: null }));
     $("janela-roteiro").close();
     await abrirProjeto(id);
     buscar(Math.min(.6, duracaoTotal(projeto) / 2));
@@ -992,6 +1039,7 @@ function bloco(tipo, item, inicio, fim, nome) {
   el.role = "button";
   el.ariaLabel = `${nome}, de ${relogio(inicio, true)} a ${relogio(fim, true)}`;
   el.classList.toggle("escolhido", certo);
+  el.ariaPressed = String(certo);
   el.style.left = `${inicio * escala}px`;
   el.style.width = `${Math.max((fim - inicio) * escala - 2, 6)}px`;
   el.dataset.id = item.id ?? "musica";
@@ -1008,6 +1056,12 @@ function pontas(el, acao) {
 }
 
 function mostrarLinha() {
+  const focado = document.activeElement?.closest?.("#trilhas .bloco")?.dataset.id;
+  desenharLinha();
+  if (focado) ($("trilhas").querySelector(`[data-id="${CSS.escape(focado)}"]`) ?? $("trilhas").querySelector(".escolhido, .bloco"))?.focus({ preventScroll: true });
+}
+
+function desenharLinha() {
   const total = duracaoTotal(projeto), largura = larguraTotal();
   $("conteudo").style.width = `${largura * escala + 60}px`;
   const intervalo = [.5, 1, 2, 5, 10, 15, 30, 60, 120].find(n => n * escala >= 56) ?? 300;
@@ -1917,6 +1971,8 @@ function painelMarca(marca) {
     tipo === "seta" && deslizante("Direção", marca.angulo, [0, 355, 5], n => `${n}°`, mudar("angulo")),
     tipo === "seta" && deslizante("Tamanho", marca.tamanho, [80, 1000, 10], n => n, mudar("tamanho")),
     ...contorno || esconde ? [tamanho("largura"), tamanho("altura")] : [],
+    deslizante("Posição para o lado", marca.x, [0, 1, .01], porcento, mudar("x")),
+    deslizante("Posição na altura", marca.y, [0, 1, .01], porcento, mudar("y")),
     (contorno || tipo === "seta") && deslizante("Espessura", marca.grossura, [4, 40, 1], n => n, mudar("grossura")),
     tipo !== "zoom" && tipo !== "desfoque" && cores("Cor", marca.cor, mudar("cor")),
     noVideoInteiro(marca),
@@ -1987,7 +2043,7 @@ function painelTrecho(trecho) {
 }
 
 function mostrarPainel() {
-  const item = pegar(), foco = document.activeElement?.closest?.("#painel") && document.activeElement.dataset.chave;
+  const item = pegar(), dentro = document.activeElement?.closest?.("#painel"), foco = dentro && document.activeElement.dataset.chave;
   let nome, partes;
   if (escolhido?.tipo === "texto") [nome, partes] = item.tipo ? painelMarca(item) : item.arquivo ? painelFigura(item) : painelTexto(item);
   else if (escolhido?.tipo === "trecho") [nome, partes] = painelTrecho(item);
@@ -2017,7 +2073,9 @@ function mostrarPainel() {
   const rolagem = $("painel").scrollTop;
   $("painel").replaceChildren(cabeca, ...partes.filter(Boolean));
   $("painel").scrollTop = rolagem;
-  if (foco) $("painel").querySelector(`[data-chave="${CSS.escape(foco)}"]`)?.focus();
+  const mesmo = foco && $("painel").querySelector(`[data-chave="${CSS.escape(foco)}"]:not(:disabled)`);
+  // No painel, e não em um botão, para o espaço continuar tocando o vídeo.
+  if (dentro) (mesmo || $("painel")).focus({ preventScroll: !mesmo });
 }
 
 function mostrarTudo(refazerPainel = true) {
@@ -2050,8 +2108,24 @@ function gravarFaixas(faixas, qualidade) {
 }
 
 // "dupla" grava a tela e a câmera em arquivos separados, para mover a câmera depois.
+let pedindo = false;
 async function gravar(fonte) {
+  // Um segundo clique abriria outra câmera, e a primeira ficaria ligada.
+  if (gravacao || pedindo) return;
+  pedindo = true;
+  try { await comecarGravacao(fonte); } finally { pedindo = false; }
+}
+
+// Sem lugar para guardar, a gravação vai para a pasta de downloads em vez de se perder.
+function baixarGravacao(lista) {
+  for (const arquivo of lista) baixar(arquivo, `${arquivo.name}.${arquivo.type.split("/")[1]}`);
+  const mensagem = "Não deu para guardar a gravação no Gaveta, então ela foi baixada. Procure na sua pasta de downloads.";
+  if ($("estudio").hidden) ligacoes.avisar(mensagem); else avisar(`${$("estudio-aviso").textContent} ${mensagem}`.trim());
+}
+
+async function comecarGravacao(fonte) {
   pausar();
+  const dono = registro;
   const midias = navigator.mediaDevices, tela = fonte !== "camera", fluxos = [];
   const parar = () => fluxos.forEach(fluxo => fluxo.getTracks().forEach(f => f.stop()));
   const abrir = async (pedido, falta) => {
@@ -2066,7 +2140,9 @@ async function gravar(fonte) {
   // Na tela, a voz vem do microfone. Sem ele, fica o som da própria tela.
   let voz = rosto;
   if (fonte === "tela") { voz = await midias.getUserMedia({ audio: true }).catch(() => null); if (voz) fluxos.push(voz); }
-  const dono = registro, principal = gravarFaixas([imagem.getVideoTracks()[0], ...(voz ?? imagem).getAudioTracks().slice(0, 1)], 8e6);
+  // A pessoa saiu do vídeo enquanto o navegador pedia permissão.
+  if (registro !== dono) return parar();
+  const principal = gravarFaixas([imagem.getVideoTracks()[0], ...(voz ?? imagem).getAudioTracks().slice(0, 1)], 8e6);
   const camera = rosto && gravarFaixas(rosto.getVideoTracks(), 4e6), inicio = Date.now();
   const contar = setInterval(() => { $("gravando-tempo").textContent = relogio((Date.now() - inicio) / 1000); }, 500);
   gravacao = { parar() { for (const { gravador } of [principal, camera].filter(Boolean)) if (gravador.state !== "inactive") gravador.stop(); } };
@@ -2076,8 +2152,9 @@ async function gravar(fonte) {
     gravacao = null;
     $("gravando").hidden = true;
     $("gravando-video").srcObject = null;
-    if (registro !== dono) return;
-    await adicionar([principal.arquivo(tela ? "Gravação da tela" : "Gravação da câmera")], camera && { blob: camera.arquivo("Câmera"), atraso: (principal.comeco - camera.comeco) / 1000 });
+    const filme = principal.arquivo(tela ? "Gravação da tela" : "Gravação da câmera"), rostoFilmado = camera?.arquivo("Câmera");
+    const entrou = registro === dono && await adicionar([filme], camera && { blob: rostoFilmado, atraso: (principal.comeco - camera.comeco) / 1000 });
+    if (!entrou) baixarGravacao([filme, rostoFilmado].filter(Boolean));
   }));
   for (const fluxo of [imagem, rosto].filter(Boolean)) fluxo.getVideoTracks()[0].onended = () => gravacao?.parar();
   $("gravando-tempo").textContent = "0:00";
@@ -2090,7 +2167,7 @@ async function gravar(fonte) {
 
 /* Geração */
 
-const nomeLimpo = (nome, tipo) => `${nome.trim().replace(/[\\/:*?"<>|]/g, "") || "video"}.${tipo}`;
+const nomeLimpo = (nome, tipo) => `${nome.replace(/[\\/:*?"<>|]/g, "").replace(/[\s.]+$/, "").trim() || "video"}.${tipo}`;
 const megas = n => n < 1048576 ? `${Math.ceil(n / 1024)} KB` : `${(n / 1048576).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB`;
 
 async function comecarGeracao() {
@@ -2148,7 +2225,8 @@ async function usarNoPost() {
   $("usar-video").disabled = true;
   try {
     const arquivo = pronto;
-    registro.post = await ligacoes.usar(arquivo, registro.post);
+    const usado = await ligacoes.usar(arquivo, registro.post);
+    Object.assign(registro, { post: usado.id, midia: usado.midia_arquivo });
     $("janela-gerar").close();
     await fechar();
     await ligacoes.abrirPost();
@@ -2309,7 +2387,7 @@ function montarTela() {
   });
 
   new ResizeObserver(() => projeto && mostrarAlca()).observe($("cena"));
-  addEventListener("visibilitychange", () => { if (document.hidden && projeto) { pausar(); salvar().catch(() => {}); } });
+  addEventListener("visibilitychange", () => { if (document.hidden && projeto) { pausar(); salvar().catch(erro => avisar(erro.message)); } });
   addEventListener("beforeunload", evento => { if (geracao || gravacao || ouvinte) evento.preventDefault(); });
   addEventListener("keydown", tecla);
 }

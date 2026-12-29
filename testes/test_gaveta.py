@@ -7,8 +7,9 @@ import tempfile
 import threading
 import unittest
 import zipfile
-from contextlib import closing
+from contextlib import closing, redirect_stderr
 from pathlib import Path
+from unittest import mock
 
 from app import Servidor
 from banco import Banco, NaoEncontrado
@@ -156,6 +157,27 @@ class TestServidor(unittest.TestCase):
         self.assertEqual(len(list(self.servidor.midias.iterdir())), 1)
         self.pedir("DELETE", f"/api/posts/{id_}")
         self.assertEqual(list(self.servidor.midias.iterdir()), [])
+
+    def test_entrega_so_o_pedaco_pedido_do_video(self):
+        id_ = self.pedir("POST", "/api/posts", {})[1]["id"]
+        caminho = f"/api/posts/{id_}/midia"
+        self.pedir("PUT", caminho, b"0123456789", Content_Type="video/mp4")
+        for pedaco, esperado in (
+            ("bytes=2-4", (206, b"234")),
+            ("bytes=7-", (206, b"789")),
+            ("bytes=8-99", (206, b"89")),
+            ("bytes=99-", (200, b"0123456789")),
+            ("bytes=4-2", (200, b"0123456789")),
+            ("nada", (200, b"0123456789")),
+        ):
+            self.assertEqual(self.pedir("GET", caminho, Range=pedaco), esperado, pedaco)
+
+    def test_falha_do_disco_tem_explicacao(self):
+        falha = sqlite3.OperationalError("database or disk is full")
+        with mock.patch.object(self.servidor.banco, "listar", side_effect=falha), redirect_stderr(io.StringIO()):
+            codigo, dados = self.pedir("GET", "/api/posts")
+        self.assertEqual(codigo, 500)
+        self.assertIn("espaço no disco", dados["erro"])
 
     def test_copia_e_restauracao(self):
         id_ = self.pedir("POST", "/api/posts", {"texto": "Guardado 🔹"})[1]["id"]

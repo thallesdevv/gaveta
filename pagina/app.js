@@ -43,20 +43,21 @@ async function pedir(metodo, caminho, corpo, cabecalhos = {}) {
       body: json ? JSON.stringify(corpo) : corpo,
     });
   } catch {
-    throw new Error(ONLINE ? "Não deu para salvar. Recarregue a página." : "O Gaveta foi fechado. Abra de novo com: python app.py");
+    throw new Error(ONLINE ? "Não deu para salvar. Recarregue a página." : "O Gaveta não respondeu. Se ele foi fechado, abra de novo pelo Gaveta.bat");
   }
   const dados = await resposta.json();
   if (!resposta.ok) throw new Error(`Não deu certo: ${dados.erro}.`);
   return dados;
 }
 
-function avisar(mensagem, bom = false) {
+function avisar(mensagem, bom = false, desfazer = null) {
   $("aviso").classList.toggle("bom", bom);
   $("aviso").textContent = mensagem;
+  if (desfazer) $("aviso").append(botao("Desfazer", desfazer));
   $("aviso").hidden = !mensagem;
   // Uma boa notícia some sozinha. Um erro fica até a próxima ação.
   clearTimeout(esperaAviso);
-  if (bom) esperaAviso = setTimeout(() => { $("aviso").hidden = true; }, 6000);
+  if (bom) esperaAviso = setTimeout(() => { $("aviso").hidden = true; }, desfazer ? 12000 : 6000);
 }
 
 let esperaAviso = 0;
@@ -148,16 +149,24 @@ function mostrarInicio() {
     return gaveta;
   }));
   mostrarProximo();
-  const itens = daEtapa(aba);
+  const busca = simples($("busca").value.trim()), itens = busca ? procurar(busca) : daEtapa(aba);
+  // Com poucos posts, dá para achar tudo só olhando.
+  $("procura").hidden = !busca && posts.length + ideias.length <= 6;
+  $("armario").hidden = !!busca;
+  $("posts-da-etapa").classList.toggle("busca", !!busca);
+  const achados = !busca ? "" : itens.length ? `${itens.length} ${itens.length === 1 ? "encontrado" : "encontrados"}` : "Nada encontrado. Tente outra palavra.";
+  if ($("achados").textContent !== achados) $("achados").textContent = achados;
+  $("posts-da-etapa").hidden = !!busca && !itens.length;
   $("posts-da-etapa").dataset.situacao = aba;
-  $("nome-gaveta").textContent = ETAPAS[aba][0];
-  $("fichas").replaceChildren(...itens.slice(0, gavetaInteira === aba ? itens.length : 6).map(item => {
-    const linha = parte("li", ""), ideia = aba === "ideia", ficha = botao("", ideia ? () => escreverIdeia(item) : () => abrir(item.id), "ficha");
-    ficha.dataset.situacao = aba;
+  $("nome-gaveta").textContent = busca ? "Encontrados" : ETAPAS[aba][0];
+  $("fichas").replaceChildren(...itens.slice(0, busca || gavetaInteira === aba ? itens.length : 6).map(item => {
+    const etapa = item.situacao ?? "ideia", linha = parte("li", ""), ideia = etapa === "ideia", ficha = botao("", ideia ? () => escreverIdeia(item) : () => abrir(item.id), "ficha");
+    ficha.dataset.situacao = etapa;
     ficha.append(parte("strong", "", ideia ? item.texto : titulo(item)));
     const resto = ideia ? "" : item.texto.trim().split("\n").slice(1).join(" ").trim();
     if (resto) ficha.append(parte("span", "", resto));
-    const tarde = !ideia && atrasado(item), pe = parte("small", tarde ? "atrasado" : "", ideia ? "Escrever sobre isso" : aba === "rascunho" ? `Alterado ${quando(item.alterado_em)}` : tarde ? "Hora de publicar" : quando(item.publicado_em ?? item.agendado_para));
+    const tarde = !ideia && atrasado(item), pe = parte("small", tarde ? "atrasado" : "", ideia ? "Escrever sobre isso" : etapa === "rascunho" ? `Alterado ${quando(item.alterado_em)}` : tarde ? "Hora de publicar" : quando(item.publicado_em ?? item.agendado_para));
+    if (busca) pe.prepend(`${ETAPAS[etapa][1]}. `);
     ficha.append(pe);
     linha.append(ficha);
     if (ideia) {
@@ -166,7 +175,7 @@ function mostrarInicio() {
     }
     return linha;
   }));
-  if (itens.length > 6 && gavetaInteira !== aba) {
+  if (!busca && itens.length > 6 && gavetaInteira !== aba) {
     const resto = parte("li", "");
     resto.append(botao(`Ver todos os ${itens.length}`, () => {
       gavetaInteira = aba;
@@ -183,6 +192,18 @@ function mostrarInicio() {
   }
   mostrarLembreteDaCopia();
 }
+
+// Na busca, "reuniao" acha "Reunião" e "Reuniões", e "livros" acha "livro".
+const simples = texto => texto.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const singular = texto => texto.replace(/[oa]es\b/g, "ao").replace(/s\b/g, "");
+function procurar(busca) {
+  const palavras = busca.split(/\s+/);
+  return Object.keys(ETAPAS).flatMap(daEtapa).filter(item => {
+    const texto = simples(`${item.texto} ${item.comentario ?? ""} ${item.midia_nome ?? ""}`);
+    return palavras.every(palavra => texto.includes(palavra) || singular(texto).includes(singular(palavra)));
+  });
+}
+$("busca").oninput = () => mostrarInicio();
 
 function mostrarProximo() {
   const proximo = daEtapa("agendado").find(p => !atrasado(p)), [, nome, data] = $("proximo").children;
@@ -248,9 +269,16 @@ function botao(texto, acao, classe = "") {
 
 function botaoApagar(ideia, classe) {
   const apagar = botao("×", async () => {
+    const lista = apagar.closest("ul"), lugar = [...lista.children].indexOf(apagar.closest("li"));
     await pedir("DELETE", `/ideias/${ideia.id}`);
     ideias = ideias.filter(i => i.id !== ideia.id);
     mostrarLista();
+    // O teclado continua de onde estava.
+    (lista.children[Math.min(lugar, lista.children.length - 1)]?.querySelector("button") ?? $("ideia")).focus();
+    avisar("Ideia apagada.", true, async () => {
+      ideias.unshift(await pedir("POST", "/ideias", { texto: ideia.texto }));
+      mostrarLista();
+    });
   }, classe);
   apagar.ariaLabel = apagar.title = "Apagar ideia";
   return apagar;
@@ -277,6 +305,16 @@ function mostrarTela(nome) {
   for (const tela of ["videos", "calendario", "resultados"]) $(`abrir-${tela}`).ariaCurrent = tela === nome ? "page" : null;
 }
 
+// Quando o botão usado some da tela, quem usa o teclado continua no título da tela nova.
+let carregou = false;
+function manterFoco() {
+  const foco = document.activeElement;
+  if (!carregou || (foco && foco !== document.body && foco.checkVisibility())) return;
+  const tela = $(TELAS.find(id => !$(id).hidden)), alvo = tela.id === "editor" ? $("etapa") : tela.querySelector("h2");
+  alvo.tabIndex = -1;
+  alvo.focus({ preventScroll: true });
+}
+
 async function irPara(nome) {
   await salvar();
   atual = null;
@@ -286,6 +324,7 @@ async function irPara(nome) {
   if (nome === "resultados") mostrarResultados();
   if (nome === "videos") await (await estudio()).mostrarVideos();
   mostrarLista();
+  manterFoco();
   lembrar();
 }
 
@@ -425,6 +464,7 @@ async function abrir(id) {
     mostrarPrevia();
   }
   mostrarLista();
+  manterFoco();
 }
 
 function mostrarSituacao(post) {
@@ -453,10 +493,12 @@ function mostrarMidia(post) {
   const video = post.midia_tipo.startsWith("video/"), midia = document.createElement(video ? "video" : "img");
   const endereco = `/api/posts/${post.id}/midia`;
   if (ONLINE) {
-    enviar(endereco).then(resposta => resposta.blob()).then(blob => {
+    enviar(endereco).then(resposta => resposta.ok ? resposta.blob() : Promise.reject()).then(blob => {
+      // A pessoa pode ter aberto outro post enquanto isso.
+      if (!midia.isConnected) return;
       URL.revokeObjectURL(enderecoMidia);
       midia.src = enderecoMidia = URL.createObjectURL(blob);
-    });
+    }).catch(() => avisar("Não deu para abrir o arquivo deste post. Escolha o arquivo de novo."));
   } else midia.src = `${endereco}?${post.midia_arquivo}`;
   if (video) midia.controls = true; else midia.alt = "Imagem do post";
   $("previa-midia").append(midia);
@@ -527,6 +569,14 @@ async function criar(texto) {
   await entrar(await pedir("POST", "/posts", { texto }));
 }
 
+// Um clique duplo criaria dois vídeos.
+let abrindoVideo = false;
+async function umVideo(acao) {
+  if (abrindoVideo) return;
+  abrindoVideo = true;
+  try { await acao(await estudio()); } finally { abrindoVideo = false; }
+}
+
 // Mostra um post que acabou de ser criado.
 async function entrar(post) {
   posts.unshift(post);
@@ -548,7 +598,7 @@ for (const [i, [nome, descricao, texto]] of MODELOS.entries()) {
   $("modelos").append(botao);
 }
 
-const comVideo = botao("", async () => (await estudio()).criarProjeto(), "com-video"), nomeVideo = document.createElement("strong"), linhaVideo = document.createElement("span");
+const comVideo = botao("", () => umVideo(editor => editor.criarProjeto()), "com-video"), nomeVideo = document.createElement("strong"), linhaVideo = document.createElement("span");
 nomeVideo.textContent = "Vídeo";
 linhaVideo.textContent = "Corte, legende e poste.";
 comVideo.innerHTML = icone('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.500v5l4.500-2.500z"/>');
@@ -563,7 +613,7 @@ const novoPost = tentar(async () => {
   $("texto").focus();
 });
 $("novo").onclick = novoPost;
-$("primeiro-video").onclick = tentar(async () => (await estudio()).criarProjeto());
+$("primeiro-video").onclick = tentar(() => umVideo(editor => editor.criarProjeto()));
 $("abrir-inicio").onclick = tentar(async () => { await abrir(null); lembrar(); });
 for (const botao of $("abas").children) botao.onclick = () => { aba = botao.dataset.situacao; mostrarLista(); };
 $("texto").oninput = () => { anotar("texto", $("texto").value); mostrarPrevia(); mostrarLista(); };
@@ -673,6 +723,7 @@ $("tirar-midia").onclick = tentar(async () => {
   const post = await pedir("DELETE", `/posts/${atual}/midia`);
   trocar(post);
   mostrarMidia(post);
+  $("por-midia").focus();
 });
 
 $("restaurar").onclick = () => $("arquivo-copia").click();
@@ -705,7 +756,7 @@ function estudio() {
       usar: porVideo,
       abrirPost: () => abrir(atual),
       // Volta para a tela de onde a pessoa saiu.
-      fechar: () => $("videos").hidden ? undefined : irPara("videos"),
+      fechar: () => $("videos").hidden ? manterFoco() : irPara("videos"),
     });
     return modulo;
   }).catch(() => { carregado = null; throw new Error("O editor de vídeo não abriu. Recarregue a página."); });
@@ -720,12 +771,13 @@ async function porVideo(arquivo, id) {
     posts.unshift(novo);
     id = novo.id;
   }
-  trocar(await pedir("PUT", `/posts/${id}/midia`, arquivo, { "Content-Type": arquivo.type, "X-Nome": encodeURIComponent(arquivo.name) }));
+  const post = await pedir("PUT", `/posts/${id}/midia`, arquivo, { "Content-Type": arquivo.type, "X-Nome": encodeURIComponent(arquivo.name) });
+  trocar(post);
   atual = id;
-  return id;
+  return post;
 }
 
-$("novo-video").onclick = tentar(async () => (await estudio()).criarProjeto());
+$("novo-video").onclick = tentar(() => umVideo(editor => editor.criarProjeto()));
 $("abrir-copia-video").onclick = () => $("arquivo-video").click();
 $("arquivo-video").onchange = tentar(async () => {
   const [arquivo] = $("arquivo-video").files;
@@ -735,20 +787,21 @@ $("arquivo-video").onchange = tentar(async () => {
 async function arquivoDoPost(post) {
   if (!post.midia_nome) return null;
   const resposta = await enviar(`/api/posts/${post.id}/midia`);
+  if (!resposta.ok) throw new Error("Não deu para abrir o arquivo deste post. Escolha o arquivo de novo.");
   return new File([await resposta.blob()], post.midia_nome, { type: post.midia_tipo });
 }
 
 const nomeDoVideo = post => post.texto.trim() ? titulo(post).slice(0, 60) : "Meu vídeo";
-$("editar-video").onclick = tentar(async () => {
+$("editar-video").onclick = tentar(() => umVideo(async editor => {
   await salvar();
   const post = posts.find(p => p.id === atual);
-  await (await estudio()).editarDoPost(post.id, nomeDoVideo(post), () => arquivoDoPost(post));
-});
-$("post-video").onclick = tentar(async () => {
+  await editor.editarDoPost(post.id, nomeDoVideo(post), post.midia_tipo?.startsWith("video/") ? post.midia_arquivo : null, () => arquivoDoPost(post));
+}));
+$("post-video").onclick = tentar(() => umVideo(async editor => {
   await salvar();
   const post = posts.find(p => p.id === atual), imagem = post.midia_tipo?.startsWith("image/") ? await arquivoDoPost(post) : null;
-  await (await estudio()).transformarPost({ post: post.id, nome: nomeDoVideo(post), texto: post.texto, autor: perfil.nome?.trim() ?? "", imagem });
-});
+  await editor.transformarPost({ post: post.id, midia: post.midia_arquivo, nome: nomeDoVideo(post), texto: post.texto, autor: perfil.nome?.trim() ?? "", imagem });
+}));
 
 /* Menu do celular */
 
@@ -890,5 +943,7 @@ tentar(async () => {
   await abrir(posts.some(p => p.id === aberto) ? aberto : null);
   lembrar();
   if (!localStorage.getItem("conheceu")) receber();
-  setInterval(() => { lembrar(); mostrarLista(); }, 30000);
+  carregou = true;
+  // Refazer a lista tiraria o teclado de cima dela.
+  setInterval(() => { lembrar(); if (!document.activeElement?.closest("#lista, #armario, #fichas")) mostrarLista(); }, 30000);
 })();
