@@ -31,6 +31,7 @@ PAGINA = {
     "/estilo.css": ("estilo.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/ajudante.js": ("ajudante.js", "text/javascript; charset=utf-8"),
+    "/roteiro.js": ("roteiro.js", "text/javascript; charset=utf-8"),
     "/narracao.js": ("narracao.js", "text/javascript; charset=utf-8"),
     "/filme.js": ("filme.js", "text/javascript; charset=utf-8"),
     "/estudio.js": ("estudio.js", "text/javascript; charset=utf-8"),

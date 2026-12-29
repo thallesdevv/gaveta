@@ -106,6 +106,7 @@
           <span id="midia-nome"></span>
           <button id="por-midia">Escolher arquivo</button>
           <button id="editar-video">Criar vídeo</button>
+          <button id="post-video" hidden>Transformar o texto em vídeo</button>
           <button class="discreto" id="tirar-midia" hidden>Tirar</button>
           <input type="file" id="arquivo" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4" hidden>
         </div>
@@ -394,6 +395,25 @@
   <div class="acoes">
     <button class="forte" id="pausas-tirar">Tirar pausas</button>
     <button class="discreto" id="pausas-fechar">Fechar</button>
+  </div>
+</dialog>
+
+<dialog id="janela-roteiro" aria-labelledby="roteiro-titulo">
+  <h2 id="roteiro-titulo">Transformar o texto em vídeo</h2>
+  <div id="roteiro-partes">
+    <canvas id="roteiro-tela" width="540" height="675" role="img" aria-label="Prévia do vídeo"></canvas>
+    <div>
+      <fieldset id="roteiro-visual"><legend>Visual</legend></fieldset>
+      <fieldset><legend>Cenas</legend><ul id="roteiro-cenas"></ul></fieldset>
+      <label for="roteiro-final">Frase final</label>
+      <input id="roteiro-final" maxlength="90" autocomplete="off">
+      <label class="marcar" id="roteiro-com-imagem"><input type="checkbox" id="roteiro-imagem" checked> Mostrar a imagem do post</label>
+    </div>
+  </div>
+  <p id="roteiro-resumo" role="status"></p>
+  <div class="acoes">
+    <button class="forte" id="roteiro-criar">Criar vídeo</button>
+    <button class="discreto" id="roteiro-fechar">Cancelar</button>
   </div>
 </dialog>
 

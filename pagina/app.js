@@ -489,7 +489,7 @@ function mostrarPrevia() {
   previa.classList.toggle("cortado", !aberta);
   $("mais").hidden = !cortou;
   $("mais").textContent = aberta ? "menos" : "…mais";
-  $("publicar").disabled = !texto;
+  $("publicar").disabled = $("post-video").hidden = !texto;
 }
 
 function mostrarPerfil() {
@@ -732,14 +732,22 @@ $("arquivo-video").onchange = tentar(async () => {
   $("arquivo-video").value = "";
   if (arquivo) await (await estudio()).abrirCopia(arquivo);
 });
+async function arquivoDoPost(post) {
+  if (!post.midia_nome) return null;
+  const resposta = await enviar(`/api/posts/${post.id}/midia`);
+  return new File([await resposta.blob()], post.midia_nome, { type: post.midia_tipo });
+}
+
+const nomeDoVideo = post => post.texto.trim() ? titulo(post).slice(0, 60) : "Meu vídeo";
 $("editar-video").onclick = tentar(async () => {
   await salvar();
-  const post = posts.find(p => p.id === atual), nome = post.texto.trim() ? titulo(post).slice(0, 60) : "Meu vídeo";
-  await (await estudio()).editarDoPost(post.id, nome, async () => {
-    if (!post.midia_nome) return null;
-    const resposta = await enviar(`/api/posts/${post.id}/midia`);
-    return new File([await resposta.blob()], post.midia_nome, { type: post.midia_tipo });
-  });
+  const post = posts.find(p => p.id === atual);
+  await (await estudio()).editarDoPost(post.id, nomeDoVideo(post), () => arquivoDoPost(post));
+});
+$("post-video").onclick = tentar(async () => {
+  await salvar();
+  const post = posts.find(p => p.id === atual), imagem = post.midia_tipo?.startsWith("image/") ? await arquivoDoPost(post) : null;
+  await (await estudio()).transformarPost({ post: post.id, nome: nomeDoVideo(post), texto: post.texto, autor: perfil.nome?.trim() ?? "", imagem });
 });
 
 /* Menu do celular */

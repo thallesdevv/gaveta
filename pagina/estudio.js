@@ -5,6 +5,7 @@ import {
   CAMERA, FALANDO, FORMATOS, MUSICA_BAIXA, QPS, Cancelado, abrirImagem, acharFalas, centroDoZoom, decodificarSom, desenhar, duracaoDe, duracaoTotal, fotografar, gerar,
   localizar, medirCamera, medirTexto, passagem, podeGerar, somDaFala, somDoArquivo, textoVisivel, zoomEm,
 } from "/filme.js";
+import { cenasDoTexto, convite, tempoDeLeitura } from "/roteiro.js";
 import { buscarSaldo, buscarVozes, esquecerChave, ligarConta, narrar, temChave } from "/narracao.js";
 
 const $ = id => document.getElementById(id);
@@ -46,7 +47,7 @@ const MODELOS = {
 const DO_ESTILO = ["x", "y", "tamanho", "fonte", "estilo", "cor", "fundo", "animacao", "destaque"];
 // Cada visual muda de uma vez as cores e a letra do vídeo todo.
 const VISUAIS = {
-  escuro: { nome: "Escuro", cor: "#10193a", letra: "#ffffff", fundo: "#10193a", forte: ["#ffffff", "#3450e6"], destaque: "#ffd166", fonte: "moderna" },
+  escuro: { nome: "Escuro", cor: "#10193a", outra: "#1d2b63", letra: "#ffffff", fundo: "#10193a", forte: ["#ffffff", "#3450e6"], destaque: "#ffd166", fonte: "moderna" },
   claro: { nome: "Claro", cor: "#eef0f4", letra: "#10193a", fundo: "#ffffff", forte: ["#ffffff", "#10193a"], destaque: "#3450e6", fonte: "moderna" },
   azul: { nome: "Azul", cor: "#12307f", letra: "#ffffff", fundo: "#3450e6", forte: ["#10193a", "#ffd166"], destaque: "#ffd166", fonte: "moderna" },
   verde: { nome: "Verde", cor: "#0b3b2e", letra: "#ffffff", fundo: "#0f5c45", forte: ["#0b3b2e", "#c8f0dc"], destaque: "#ffd166", fonte: "moderna" },
@@ -430,6 +431,122 @@ async function adicionar(lista, filmagem) {
   if (vazio) { tempo = 0; ajustarZoom(); } else if (ultimoTrecho) tempo = comecoDe(ultimoTrecho);
   registrar();
   prepararVoz().catch(() => {});
+}
+
+/* Post que vira vídeo */
+
+let roteiro = null;
+
+// Letra maior para frase curta, sem deixar a palavra mais comprida sair da tela.
+function letraPara(texto, maior) {
+  const palavra = Math.max(...texto.split(/\s+/).map(p => p.length));
+  return Math.round(Math.min(maior, texto.length > 80 ? 82 : texto.length > 45 ? 98 : maior, 1500 / palavra));
+}
+
+function montarRoteiro({ cenas, visual, final, autor, imagem }) {
+  const cores = VISUAIS[visual], [letra, fundo] = cores.forte;
+  const novo = { ...novoProjeto(""), visual, cor: cores.cor, barra: true, corBarra: cores.destaque, falas: [] };
+  let comeco = 0;
+  const cena = (dura, trecho, ...textos) => {
+    novo.trechos.push(novoTrecho("cor", { fim: dura, cor: cores.cor, transicao: comeco ? "fundir" : "nenhuma", ...trecho }));
+    for (const { estilo = ESTILOS.frase, ...dados } of textos) {
+      const { nome: _, ...resto } = estilo, texto = { id: crypto.randomUUID(), x: .5, ...resto, tudo: false, de: comeco, ate: comeco + dura };
+      vestir(texto, cores);
+      // A caixa da cor do fundo não aparece, mas deixa o texto legível durante a passagem.
+      novo.textos.push(Object.assign(texto, { estilo: "caixa", fundo: trecho.cor ?? cores.cor }, dados));
+    }
+    comeco += dura;
+  };
+  // A abertura e o fim usam a cor forte do visual, para marcar o começo e o convite.
+  const marcante = { estilo: ESTILOS.destaque, cor: letra, fundo, animacao: "subir" };
+  cenas.forEach((texto, i) => {
+    if (!i) cena(tempoDeLeitura(texto), { cor: fundo }, { ...marcante, texto, tamanho: letraPara(texto, 132) });
+    else {
+      const [, numero, resto] = texto.match(/^(\d{1,2})[.)]\s+(.+)$/) ?? [], frase = resto ?? texto;
+      cena(tempoDeLeitura(frase), { cor: i % 2 ? cores.cor : cores.outra ?? cores.fundo, transicao: numero || (i === 1 && !imagem) ? "deslizar" : "fundir" },
+        // Cada palavra acende na hora de ler. Item de lista ganha o número bem grande.
+        { texto: frase, tamanho: letraPara(frase, 116), animacao: "palavra", y: numero ? .6 : .5 },
+        ...numero ? [{ texto: numero, tamanho: 300, y: .27, cor: cores.destaque, animacao: "surgir" }] : []);
+    }
+    if (!i && imagem) cena(3.5, { tipo: "imagem", arquivo: imagem, movimento: true, transicao: "deslizar" });
+  });
+  if (final) cena(3.5, { cor: fundo, transicao: "deslizar" },
+    { ...marcante, texto: final, tamanho: letraPara(final, 116), y: autor ? .44 : .5 },
+    ...autor ? [{ ...marcante, texto: autor, tamanho: Math.min(56, letraPara(autor, 56)), y: .66 }] : []);
+  return novo;
+}
+
+function lerRoteiro(imagem) {
+  const { cenas, autor } = roteiro;
+  return montarRoteiro({
+    cenas: cenas.filter((_, i) => $("roteiro-cenas").querySelectorAll("input")[i].checked),
+    visual: $("roteiro-visual").querySelector(":checked").value, final: $("roteiro-final").value.trim(), autor,
+    imagem: $("roteiro-imagem").checked && imagem,
+  });
+}
+
+function mudarRoteiro() {
+  const previa = roteiro.previa = lerRoteiro(roteiro.quadro && "previa"), total = Math.round(duracaoTotal(previa));
+  const escolhidas = $("roteiro-cenas").querySelectorAll(":checked").length;
+  $("roteiro-criar").disabled = !escolhidas;
+  $("roteiro-resumo").textContent = !escolhidas ? "Escolha pelo menos uma cena."
+    : `${escolhidas} de ${roteiro.cenas.length} cenas, ${total} segundos.${total > 90 ? " Vídeo longo. Tire algumas cenas para prender a atenção." : ""}${roteiro.falta ? " Faltam trechos entre colchetes no post." : ""} Depois, dá para mudar tudo no editor.`;
+}
+
+// A prévia toca em repetição. Quem prefere menos movimento vê as cenas paradas, uma por vez.
+function tocarRoteiro() {
+  const ctx = $("roteiro-tela").getContext("2d"), parado = matchMedia("(prefers-reduced-motion: reduce)").matches, comeco = performance.now();
+  const passo = agora => {
+    if (!$("janela-roteiro").open || !roteiro) return;
+    const total = duracaoTotal(roteiro.previa);
+    if (total) {
+      let t = (agora - comeco) / 1000 % total;
+      if (parado) { const lugar = localizar(roteiro.previa, t); t = lugar.comeco + duracaoDe(lugar.trecho) / 2; }
+      const { trecho, indice } = localizar(roteiro.previa, t), quadroDe = quem => quem?.tipo === "imagem" ? roteiro.quadro : null;
+      desenhar(ctx, roteiro.previa, t, quadroDe(trecho), { anterior: quadroDe(roteiro.previa.trechos[indice - 1]) });
+    }
+    requestAnimationFrame(passo);
+  };
+  requestAnimationFrame(passo);
+}
+
+export async function transformarPost({ post, nome, texto, autor, imagem }) {
+  const cenas = cenasDoTexto(texto);
+  if (!cenas.length) throw new Error("O post só tem links ou hashtags. Escreva uma frase para virar vídeo.");
+  roteiro = { post, nome, autor, imagem, cenas, falta: /\[[^\]\n]+\]/.test(texto), quadro: imagem && await abrirImagem(imagem).catch(() => null) };
+  let soma = 0;
+  $("roteiro-cenas").replaceChildren(...cenas.map((cena, i) => {
+    const linha = elemento("li"), rotulo = elemento("label"), marca = elemento("input");
+    marca.type = "checkbox";
+    // Um post comprido já começa com o tamanho de um vídeo de um minuto.
+    marca.checked = (soma += tempoDeLeitura(cena)) <= 60 || !i;
+    rotulo.append(marca, elemento("span", "", cena));
+    linha.append(rotulo);
+    return linha;
+  }));
+  $("roteiro-final").value = convite(cenas);
+  $("roteiro-com-imagem").hidden = !roteiro.quadro;
+  $("roteiro-imagem").checked = !!roteiro.quadro;
+  mudarRoteiro();
+  $("janela-roteiro").showModal();
+  $("roteiro-cenas").scrollTop = 0;
+  tocarRoteiro();
+}
+
+async function criarDoRoteiro() {
+  $("roteiro-criar").disabled = true;
+  try {
+    const { post, nome, imagem, quadro } = roteiro;
+    const novo = lerRoteiro(quadro && $("roteiro-imagem").checked && (await guardar(imagem, "imagem")).id);
+    const id = await loja("projetos", l => l.add({ post, alterado: Date.now(), projeto: { ...novo, nome }, capa: null }));
+    $("janela-roteiro").close();
+    await abrirProjeto(id);
+    buscar(Math.min(.6, duracaoTotal(projeto) / 2));
+  } catch (erro) {
+    $("roteiro-resumo").textContent = erro.message;
+  } finally {
+    $("roteiro-criar").disabled = false;
+  }
 }
 
 // O vídeo entra no espaço do modelo, e os textos de cima passam a durar o mesmo que ele.
@@ -2082,6 +2199,18 @@ function montarTela() {
     return prepararVoz();
   });
   $("janela-voz").onchange = evento => { projeto.voz = evento.target.value || null; registrar(false); prepararVoz().catch(erro => avisar(erro.message)); };
+  $("roteiro-visual").append(...Object.entries(VISUAIS).map(([chave, { nome, cor, forte, destaque }], i) => {
+    const rotulo = elemento("label"), marca = elemento("input"), amostra = elemento("i");
+    Object.assign(marca, { type: "radio", name: "roteiro-visual", value: chave, checked: !i });
+    amostra.style.background = `linear-gradient(135deg, ${forte[1]} 50%, ${cor} 50%)`;
+    amostra.style.borderColor = destaque;
+    rotulo.append(marca, amostra, nome);
+    return rotulo;
+  }));
+  $("janela-roteiro").oninput = mudarRoteiro;
+  $("janela-roteiro").onclose = () => { roteiro?.quadro?.imagem.close(); roteiro = null; };
+  ligar("roteiro-criar", criarDoRoteiro);
+  ligar("roteiro-fechar", () => $("janela-roteiro").close());
   ligar("voz-ouvir", () => { $("janela-voz").close(); tocar(); });
   ligar("voz-fechar", () => $("janela-voz").close());
   ligar("mais-capa", abrirCapa);

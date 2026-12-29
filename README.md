@@ -31,6 +31,8 @@ de vídeo. No computador, roda em Python puro, sem instalar mais nada.
 
 - **Gravar** a tela, a câmera ou as duas juntas, com você em um canto que dá para
   mover, aumentar e esconder. Também abre vídeos e imagens.
+- **Post que vira vídeo:** divide o texto do post em cenas, com as palavras
+  acendendo no ritmo da leitura, e abre tudo pronto para ajustar.
 - **Começar por um modelo:** mostrar projeto, dica rápida ou antes e depois.
 - **Cortar, dividir, juntar** e trocar a ordem na linha do tempo.
 - **Tirar pausas:** acha os silêncios da fala e corta de uma vez.
@@ -114,9 +116,10 @@ e do computador para o site.
 | [pagina/ajudante.js](pagina/ajudante.js) | Boas-vindas e respostas do ajudante |
 | [pagina/filme.js](pagina/filme.js) | Leitura, desenho e geração dos vídeos |
 | [pagina/estudio.js](pagina/estudio.js) | Tela do editor de vídeo |
+| [pagina/roteiro.js](pagina/roteiro.js) | Divide o texto do post em cenas |
 | [pagina/voz/](pagina/voz) | Legenda automática |
 | [vercel.json](vercel.json) | Publicação da versão online |
-| [testes/](testes) | Testes do banco, da API e da cópia online |
+| [testes/](testes) | Testes do banco, da API, da cópia online e das cenas |
 
 O servidor só aceita conexões deste computador e recusa pedidos de outros sites.
 
@@ -124,7 +127,7 @@ O servidor só aceita conexões deste computador e recusa pedidos de outros site
 
 ```bash
 python -m unittest discover -s testes -t .
-node --test testes/online.test.mjs
+node --test testes/online.test.mjs testes/roteiro.test.mjs
 ```
 
-O segundo testa a cópia da versão online e precisa do Node 22 ou mais recente.
+O segundo testa a cópia da versão online e as cenas do vídeo, e precisa do Node 22 ou mais recente.

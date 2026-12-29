@@ -259,7 +259,7 @@ class TestServidor(unittest.TestCase):
         self.assertRegex(arquivos[0], r"^[0-9a-f]{32}\.png$")
 
     def test_entrega_a_pagina_e_so_ela(self):
-        for caminho in ("/", "/app.js", "/estudio.js", "/filme.js", "/narracao.js", "/estudio.css"):
+        for caminho in ("/", "/app.js", "/estudio.js", "/filme.js", "/narracao.js", "/roteiro.js", "/estudio.css"):
             self.assertEqual(self.pedir("GET", caminho)[0], 200, caminho)
         for caminho in ("/banco.py", "/online.js", "/../app.py"):
             self.assertEqual(self.pedir("GET", caminho)[0], 404, caminho)
