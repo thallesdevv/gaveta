@@ -65,7 +65,7 @@
 .sem-nada #controles, .sem-nada #trilhas { display: none; }
 .soltando #cena { box-shadow: inset 0 0 0 3px var(--realce); }
 
-#painel { grid-area: painel; overflow-y: auto; padding: 14px 16px 24px; border-radius: 8px; background: var(--painel); }
+#painel { grid-area: painel; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--risco) transparent; padding: 14px 16px 24px; border-radius: 8px; background: var(--painel); }
 #painel header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 14px; }
 #painel h2 { font-size: 1.15rem; }
 .campo { margin-bottom: 16px; }
