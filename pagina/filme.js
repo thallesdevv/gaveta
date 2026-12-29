@@ -299,13 +299,21 @@ function desenharPedido(ctx, pedido) {
   ctx.restore();
 }
 
+// O que a pessoa cobriu com "Esconder".
+export const temEscondido = projeto => projeto.textos.some(t => ["desfoque", "tapar"].includes(t.tipo));
+function esconder(ctx, projeto, trecho, tempo) {
+  if (trecho.limpo) return;
+  for (const item of projeto.textos) if (["desfoque", "tapar"].includes(item.tipo) && textoVisivel(item, tempo)) desenharMarca(ctx, item, tempo);
+}
+
 function desenharTrecho(ctx, projeto, trecho, dentro, quadro) {
   const { width: L, height: A } = ctx.canvas;
   if (trecho?.pedido) return desenharPedido(ctx, trecho.pedido);
   ctx.fillStyle = trecho?.tipo === "cor" ? trecho.cor : projeto.cor;
   ctx.fillRect(0, 0, L, A);
   if (!quadro || trecho.tipo === "cor") return;
-  if (projeto.fundo === "desfoque" && trecho.encaixe !== "preencher") desfocar(ctx, quadro, L, A);
+  // O fundo desfocado é uma cópia do vídeo, e mostraria em volta o que está coberto no meio.
+  if (projeto.fundo === "desfoque" && trecho.encaixe !== "preencher" && !temEscondido(projeto)) desfocar(ctx, quadro, L, A);
   const caber = trecho.encaixe === "preencher" ? Math.max : Math.min;
   const zoom = trecho.zoom * (trecho.movimento ? 1 + .08 * dentro / duracaoDe(trecho) : 1);
   const escala = caber(L / quadro.largura, A / quadro.altura) * zoom, l = quadro.largura * escala, a = quadro.altura * escala;
@@ -337,10 +345,13 @@ export function desenhar(ctx, projeto, tempo, quadro, { anterior = null, camera 
     passada ??= document.createElement("canvas").getContext("2d");
     if (passada.canvas.width !== L || passada.canvas.height !== A) Object.assign(passada.canvas, { width: L, height: A });
     desenharTrecho(passada, projeto, troca.anterior, duracaoDe(troca.anterior), anterior);
+    // Cada imagem passa já coberta, senão o que estava escondido aparece no meio da passagem.
+    esconder(passada, projeto, troca.anterior, tempo - lugar.dentro - .001);
     const desliza = lugar.trecho.transicao === "deslizar";
     ctx.save();
     if (desliza) ctx.translate(Math.round((1 - troca.parte) * L), 0);
     desenharTrecho(ctx, projeto, lugar.trecho, lugar.dentro, quadro);
+    esconder(ctx, projeto, lugar.trecho, tempo);
     ctx.restore();
     if (!desliza) ctx.globalAlpha = 1 - troca.parte;
     ctx.drawImage(passada.canvas, desliza ? -Math.round(troca.parte * L) : 0, 0);

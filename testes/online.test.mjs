@@ -92,6 +92,113 @@ test("o perfil volta só se o daqui estiver vazio", async () => {
   assert.deepEqual(await pedir("GET", "/perfil"), ana);
 });
 
+const mudar = (id, dados) => pedir("PATCH", `/posts/${id}`, dados);
+const listar = () => pedir("GET", "/posts");
+// Um registro guardado antes de existirem as redes.
+const antigo = (id, resto) => lojas.posts.itens.set(id, {
+  id, texto: "Antigo", comentario: "", agendado_para: null, publicado_em: null,
+  midia_arquivo: null, midia_nome: null, midia_tipo: null, alterado_em: "2026-01-02T09:00:00", ...resto,
+});
+// Um ZIP feito à mão, como o de antes: o app já exporta os campos novos.
+const pacote = posts => {
+  const nome = Buffer.from("gaveta.json"), dados = Buffer.from(JSON.stringify({ posts, ideias: [] }));
+  const local = Buffer.alloc(30), indice = Buffer.alloc(46), fim = Buffer.alloc(22);
+  local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(nome.length, 26);
+  indice.writeUInt32LE(0x02014b50, 0); indice.writeUInt32LE(dados.length, 20); indice.writeUInt16LE(nome.length, 28);
+  fim.writeUInt32LE(0x06054b50, 0); fim.writeUInt16LE(1, 10);
+  fim.writeUInt32LE(46 + nome.length, 12); fim.writeUInt32LE(30 + nome.length + dados.length, 16);
+  return new Blob([local, nome, dados, indice, nome, fim]);
+};
+
+test("post novo não tem rede nem texto próprio", async () => {
+  const post = await pedir("POST", "/posts", { texto: "Oi" });
+  assert.deepEqual([post.redes, post.textos], [[], {}]);
+});
+
+test("registro antigo publicado conta como LinkedIn", async () => {
+  antigo(1, { publicado_em: "2026-01-02T09:00:00" });
+  antigo(2);
+  const [rascunho, saiu] = await listar();
+  assert.deepEqual([saiu.redes, saiu.textos], [["linkedin"], {}]);
+  assert.deepEqual([rascunho.redes, rascunho.textos], [[], {}]);
+  const depois = await mudar(1, { texto: "Novo" });
+  assert.deepEqual([depois.redes, depois.publicado_em], [["linkedin"], "2026-01-02T09:00:00"]);
+});
+
+test("redes ficam sem repetir, em ordem e não mexem na data", async () => {
+  const { id } = await pedir("POST", "/posts", {});
+  const post = await mudar(id, { redes: ["tiktok", "instagram", "tiktok", "linkedin"] });
+  assert.deepEqual([post.redes, post.publicado_em], [["linkedin", "instagram", "tiktok"], null]);
+});
+
+test("textos trocam inteiros e o vazio sai", async () => {
+  const { id } = await pedir("POST", "/posts", {});
+  await mudar(id, { textos: { instagram: "a", tiktok: "b" } });
+  const post = await mudar(id, { textos: { facebook: "🔹".repeat(5000), shorts: "" } });
+  assert.deepEqual(post.textos, { facebook: "🔹".repeat(5000) });
+});
+
+test("recusa redes e textos inválidos", async () => {
+  const { id } = await pedir("POST", "/posts", {});
+  for (const dados of [
+    { redes: "instagram" }, { redes: null }, { redes: ["orkut"] }, { redes: [1] },
+    { textos: null }, { textos: [] }, { textos: { linkedin: "x" } }, { textos: { orkut: "x" } },
+    { textos: { instagram: 1 } }, { textos: { instagram: "a".repeat(5001) } },
+  ]) assert.equal((await enviar("PATCH", `/posts/${id}`, dados)).status, 400, JSON.stringify(dados).slice(0, 40));
+});
+
+test("publicar e despublicar acertam as redes", async () => {
+  const { id } = await pedir("POST", "/posts", {});
+  let post = await mudar(id, { publicado: true });
+  assert.deepEqual(post.redes, ["linkedin"]);
+  const data = post.publicado_em;
+  post = await mudar(id, { redes: [] });
+  assert.deepEqual([post.redes, post.publicado_em], [[], data]);
+  await mudar(id, { publicado: false });
+  assert.deepEqual((await mudar(id, { redes: ["instagram"], publicado: true })).redes, ["instagram"]);
+  assert.deepEqual((await mudar(id, { publicado: true })).redes, ["instagram"]);
+  assert.deepEqual((await mudar(id, { publicado: false })).redes, []);
+  assert.deepEqual((await mudar(id, { publicado: false, redes: ["tiktok"] })).redes, ["tiktok"]);
+});
+
+test("duplicar leva os textos e não as redes", async () => {
+  const { id } = await pedir("POST", "/posts", { texto: "Oi" });
+  await mudar(id, { textos: { instagram: "Outro" }, publicado: true });
+  const copia = await pedir("POST", `/posts/${id}/duplicar`);
+  assert.deepEqual([copia.textos, copia.redes], [{ instagram: "Outro" }, []]);
+});
+
+test("a cópia leva redes e textos, sem contar para repetir", async () => {
+  const { id } = await pedir("POST", "/posts", { texto: "Oi" });
+  await mudar(id, { publicado: true, redes: ["linkedin", "shorts"], textos: { shorts: "Curto" } });
+  const zip = await baixar();
+  await mudar(id, { redes: [], textos: {} });
+  assert.deepEqual(await restaurar(zip), nada);
+  await pedir("DELETE", `/posts/${id}`);
+  assert.deepEqual(await restaurar(zip), { ...nada, posts: 1 });
+  const [post] = await listar();
+  assert.deepEqual([post.redes, post.textos], [["linkedin", "shorts"], { shorts: "Curto" }]);
+});
+
+test("a cópia exporta os campos mesmo de um registro antigo", async () => {
+  antigo(1, { publicado_em: "2026-01-02T09:00:00" });
+  const texto = await (await baixar()).text();
+  assert.match(texto, /"redes": \[\s*"linkedin"\s*\]/);
+  assert.match(texto, /"textos": \{\}/);
+});
+
+test("restaura cópia antiga e recusa rede inválida", async () => {
+  const bom = { texto: "Bom", comentario: "" };
+  for (const ruim of [{ redes: ["orkut"] }, { textos: { linkedin: "x" } }, { textos: [] }]) {
+    const zip = pacote([bom, { ...bom, texto: "Ruim", ...ruim }]);
+    assert.equal((await enviar("POST", "/copia", zip)).status, 400, JSON.stringify(ruim));
+    assert.deepEqual(await listar(), []);
+  }
+  const zip = pacote([bom, { ...bom, texto: "Saiu", publicado_em: "2026-01-02T09:00:00" }]);
+  assert.deepEqual(await restaurar(zip), { ...nada, posts: 2 });
+  assert.deepEqual((await listar()).map(p => [p.redes, p.textos]), [[["linkedin"], {}], [[], {}]]);
+});
+
 test("recusa um arquivo que não é uma cópia", async () => {
   assert.equal((await enviar("POST", "/copia", new Blob(["nada"]))).status, 400);
 });

@@ -36,6 +36,7 @@ PAGINA = {
     "/narracao.js": ("narracao.js", "text/javascript; charset=utf-8"),
     "/filme.js": ("filme.js", "text/javascript; charset=utf-8"),
     "/estudio.js": ("estudio.js", "text/javascript; charset=utf-8"),
+    "/redes.js": ("redes.js", "text/javascript; charset=utf-8"),
     "/estudio.css": ("estudio.css", "text/css; charset=utf-8"),
     "/voz/legendar.js": ("voz/legendar.js", "text/javascript; charset=utf-8"),
     "/voz/transformers.min.js": ("voz/transformers.min.js", "text/javascript; charset=utf-8"),
@@ -50,7 +51,8 @@ MIDIAS = {
     "image/webp": ".webp",
     "video/mp4": ".mp4",
 }
-LIMITE_JSON = 100_000
+# Cabem o texto, o comentário e os textos de cada rede, mesmo só com emojis.
+LIMITE_JSON = 400_000
 LIMITE_MIDIA = 200 * 1024 * 1024
 LIMITE_TEXTOS = 100 * 1024 * 1024
 LIMITE_COPIA = 4 * 1024**3 - 1

@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Gaveta</title>
-<meta name="description" content="Escreva e planeje seus posts do LinkedIn e edite os vídeos no mesmo lugar. Grátis e sem cadastro.">
+<meta name="description" content="Escreva e planeje seus posts, edite os vídeos e publique passo a passo no LinkedIn, Instagram, Facebook, YouTube Shorts e TikTok. Grátis e sem cadastro.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Gaveta">
-<meta property="og:title" content="Gaveta: guarde e planeje seus posts do LinkedIn">
+<meta property="og:title" content="Gaveta: guarde e planeje seus posts">
 <meta property="og:description" content="Anote ideias, edite vídeos com texto e legenda e planeje o mês. Grátis, sem cadastro, e os posts ficam só no seu navegador.">
 <meta property="og:url" content="https://gaveta-lovat.vercel.app/">
 <meta property="og:image" content="https://gaveta-lovat.vercel.app/miniatura.png">
@@ -126,7 +126,8 @@
         <h2>Publicação</h2>
         <label class="quando"><span>Lembrar em</span> <input type="datetime-local" id="agendado"></label>
         <button class="discreto" id="tirar-data" hidden>Tirar data</button>
-        <button class="forte" id="publicar">Publicar no LinkedIn</button>
+        <button class="forte" id="publicar">Publicar</button>
+        <p class="nota" id="foi-para" hidden></p>
       </div>
     <div class="previa">
       <h2>Prévia no LinkedIn</h2>
@@ -202,10 +203,22 @@
 </main>
 
 <dialog id="passos" aria-labelledby="passos-titulo">
-  <h2 id="passos-titulo">Publicar no LinkedIn</h2>
+  <h2 id="passos-titulo">Publicar</h2>
+  <fieldset id="rede-escolha"><legend>Onde publicar</legend></fieldset>
+  <ul id="rede-problemas" aria-live="polite"></ul>
+  <div id="vertical" hidden>
+    <button id="fazer-vertical">Fazer vídeo vertical</button>
+    <p class="nota">Abre o editor. Quando terminar, gere o vídeo, use Baixar MP4 e envie esse arquivo na rede.</p>
+  </div>
+  <label id="rede-rotulo" for="rede-texto"></label>
+  <textarea id="rede-texto" rows="5" maxlength="5000"></textarea>
+  <div id="rede-pe">
+    <span id="rede-contagem"></span>
+    <button class="discreto" id="rede-refazer">Refazer do post</button>
+  </div>
   <ol>
-    <li><p>Copie o texto e abra o LinkedIn.</p><button class="forte" id="copiar-abrir">Copiar e abrir</button></li>
-    <li id="passo-midia"><p>Cole o texto e anexe o arquivo.</p><a id="baixar" class="botao">Baixar arquivo</a></li>
+    <li><p id="passo-texto"></p><div class="linha"><a id="copiar-abrir" class="botao forte" target="_blank" rel="noopener">Copiar e abrir</a><span id="rede-partes" class="linha"></span></div></li>
+    <li id="passo-midia"><p>Anexe o arquivo ao post.</p><div class="linha"><a id="baixar" class="botao">Baixar arquivo</a><button id="compartilhar" hidden>Compartilhar</button></div></li>
     <li id="passo-comentario"><p>Depois de publicar, cole o primeiro comentário.</p><button id="copiar-comentario">Copiar comentário</button></li>
   </ol>
   <p id="passos-aviso" role="status"></p>
@@ -499,10 +512,10 @@
 <div>
   <svg class="marca" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#17423d"/><path d="M8 8.500h16v15H8zM8 16h16" fill="none" stroke="#fff" stroke-width="1.800" stroke-linejoin="round"/><path d="M14 12.200h4M14 19.800h4" stroke="#f0b541" stroke-width="2.200" stroke-linecap="round"/></svg>
   <h2 id="vindas-titulo">Boas-vindas ao Gaveta</h2>
-  <p>Planeje, escreva e publique no LinkedIn em um só lugar. Grátis e sem cadastro.</p>
+  <p>Planeje e escreva em um só lugar, e publique com um passo a passo no LinkedIn, Instagram, Facebook, YouTube Shorts e TikTok. Grátis e sem cadastro.</p>
   <ul id="vindas-passos">
     <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><div><strong>Guarde ideias.</strong> Anote na hora e desenvolva depois.</div></li>
-    <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg><div><strong>Escreva com a prévia ao lado.</strong> Veja como o post vai aparecer.</div></li>
+    <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg><div><strong>Escreva com a prévia ao lado.</strong> Veja como o post vai aparecer no LinkedIn.</div></li>
     <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.500v5l4.500-2.500z"/></svg><div><strong>Edite vídeos.</strong> Grave, corte e coloque legendas.</div></li>
     <li><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg><div><strong>Organize o mês.</strong> Marque as datas e acompanhe os resultados.</div></li>
   </ul>

@@ -3,7 +3,7 @@
 
 import {
   CAMERA, FALANDO, FORMATOS, MUSICA_BAIXA, QPS, Cancelado, abrirImagem, acharFalas, centroDoZoom, decodificarSom, desenhar, duracaoDe, duracaoTotal, fotografar, gerar,
-  localizar, medirCamera, medirTexto, passagem, podeGerar, somDaFala, somDoArquivo, textoVisivel, zoomEm,
+  localizar, medirCamera, medirTexto, passagem, podeGerar, somDaFala, somDoArquivo, textoVisivel, zoomEm, temEscondido,
 } from "/filme.js";
 import { cenasDoTexto, convite, tempoDeLeitura } from "/roteiro.js";
 import { buscarSaldo, buscarVozes, esquecerChave, ligarConta, narrar, temChave } from "/narracao.js";
@@ -172,7 +172,7 @@ export async function mostrarVideos() {
     excluir.onblur = () => { excluir.classList.remove("confirmar"); excluir.textContent = "Excluir"; };
     const copia = botao("Baixar", () => baixarCopia(r), "discreto"), outro = botao("Duplicar", async () => {
       const { id: _, ...resto } = r;
-      await loja("projetos", l => l.add({ ...resto, post: null, alterado: Date.now(), projeto: { ...r.projeto, nome: `${r.projeto.nome.slice(0, 72)} (cópia)` } }));
+      await loja("projetos", l => l.add({ ...resto, post: null, verticalDe: undefined, alterado: Date.now(), projeto: { ...r.projeto, nome: `${r.projeto.nome.slice(0, 72)} (cópia)` } }));
       await mostrarVideos();
     }, "discreto");
     copia.title = "Baixar uma cópia para abrir em outro computador";
@@ -214,6 +214,125 @@ export async function abrirCopia(arquivo) {
   await abrirProjeto(await loja("projetos", l => l.add({ post: null, alterado: Date.now(), projeto: { ...novoProjeto("Meu vídeo"), ...lido.projeto }, capa: null })));
 }
 
+/* Versão vertical */
+
+// Leva um projeto para 9:16 sem tirar nada do quadro. "proporcoes" é altura/largura de cada imagem ou vídeo.
+function emPe(dele, proporcoes = new Map()) {
+  const [L, A] = FORMATOS[dele.formato], [l9, a9] = FORMATOS["9:16"];
+  if (dele.formato === "9:16") return dele;
+  const novo = structuredClone(dele), ctx = document.createElement("canvas").getContext("2d");
+  novo.formato = "9:16";
+  // O que era o quadro antigo fica no meio do novo, longe dos botões de Shorts, TikTok e Reels.
+  const alturaNova = y => .5 + (y - .5) * Math.min(A / a9, 1);
+  // Onde cada imagem ficava e onde passa a ficar, para as marcas continuarem em cima dela.
+  let soma = 0;
+  const lugares = novo.trechos.map(trecho => {
+    const comeco = soma, r = proporcoes.get(trecho.arquivo), antes = { x: 0, y: 0, l: L, a: A }, depois = { x: 0, y: (a9 - A * l9 / L) / 2, l: l9, a: A * l9 / L };
+    soma += duracaoDe(trecho);
+    if (trecho.tipo !== "cor" && r) {
+      const escala = (L_, A_, encaixe) => (encaixe === "preencher" ? Math.max : Math.min)(L_, A_ / r);
+      const velha = escala(L, A, trecho.encaixe) * trecho.zoom;
+      // Preencher a tela em pé cortaria os lados de um vídeo deitado. Ele mantém o tamanho que tinha.
+      if (trecho.encaixe === "preencher" && r < 1.5) Object.assign(trecho, { encaixe: "caber", zoom: entre(velha * Math.min(1, l9 / L) / escala(l9, a9, "caber"), 1, 3) });
+      const nova = escala(l9, a9, trecho.encaixe) * trecho.zoom, k = nova / velha;
+      Object.assign(antes, { l: velha, a: velha * r, x: (L - velha) / 2 + trecho.x * L, y: (A - velha * r) / 2 + trecho.y * A });
+      trecho.x *= L * k / l9;
+      trecho.y *= A * k / a9;
+      Object.assign(depois, { l: nova, a: nova * r, x: (l9 - nova) / 2 + trecho.x * l9, y: (a9 - nova * r) / 2 + trecho.y * a9 });
+    }
+    return { comeco, fim: soma, antes, depois };
+  });
+  for (const item of novo.textos) {
+    if (item.tipo) {
+      const durante = lugares.filter(p => item.tudo || item.de < p.fim - 1e-3 && item.ate > p.comeco + 1e-3);
+      if (!durante.length) continue;
+      const m = medirTexto(ctx, item, L, A);
+      const areas = durante.map(({ antes, depois }) => {
+        const k = depois.l / antes.l, x = depois.x + (m.x + m.l / 2 - antes.x) * k, y = depois.y + (m.y + m.a / 2 - antes.y) * k;
+        return { k, e: x - m.l * k / 2, d: x + m.l * k / 2, c: y - m.a * k / 2, b: y + m.a * k / 2 };
+      });
+      // O que esconde precisa cobrir o lugar em todos os trechos por onde passa.
+      const esconde = ["desfoque", "tapar"].includes(item.tipo), usadas = esconde ? areas : areas.slice(0, 1);
+      const e = Math.min(...usadas.map(v => v.e)), d = Math.max(...usadas.map(v => v.d)), c = Math.min(...usadas.map(v => v.c)), b = Math.max(...usadas.map(v => v.b));
+      Object.assign(item, { x: (e + d) / 2 / l9, y: (c + b) / 2 / a9 });
+      if (item.largura) Object.assign(item, { largura: Math.ceil(d - e), altura: Math.ceil(b - c) });
+      else if (item.tamanho) item.tamanho = Math.round(item.tamanho * areas[0].k);
+      continue;
+    }
+    item.y = alturaNova(item.y);
+    let m = medirTexto(ctx, item, l9, a9);
+    if (m.l > l9 * .88) {
+      item.tamanho = Math.floor(item.tamanho * l9 * .88 / m.l);
+      m = medirTexto(ctx, item, l9, a9);
+    }
+    item.x = entre(item.x, m.l / 2 / l9, 1 - m.l / 2 / l9);
+    item.y = entre(item.y, .12 + m.a / 2 / a9, .75 - m.a / 2 / a9);
+  }
+  if (novo.camera || novo.trechos.some(t => t.camera)) {
+    const camera = { ...CAMERA, ...novo.camera }, { l } = medirCamera(camera, l9, a9);
+    // À direita ficam os botões de curtir e comentar.
+    novo.camera = { ...camera, x: Math.min(camera.x, (l9 - 120 - l / 2) / l9), y: alturaNova(camera.y) };
+  }
+  return novo;
+}
+
+// Alguma imagem passava da borda de cima ou de baixo do quadro?
+const cortadoNaAltura = (dele, proporcoes) => dele.trechos.some(t => {
+  const [L, A] = FORMATOS[dele.formato], r = proporcoes.get(t.arquivo);
+  if (t.tipo === "cor" || !r) return false;
+  const a = (t.encaixe === "preencher" ? Math.max : Math.min)(L, A / r) * t.zoom * r, y = (A - a) / 2 + t.y * A;
+  return y < -1 || y + a > A + 1;
+});
+
+async function proporcoesDe(dele) {
+  const proporcoes = new Map();
+  for (const { arquivo: id } of dele.trechos) {
+    if (!id || proporcoes.has(id)) continue;
+    const arquivo = await loja("arquivos", l => l.get(id));
+    if (arquivo?.tipo === "imagem") proporcoes.set(id, arquivo.proporcao);
+    if (arquivo?.tipo !== "video") continue;
+    const url = URL.createObjectURL(arquivo.blob);
+    try {
+      const video = await abrirMidia("video", url);
+      proporcoes.set(id, video.videoHeight / video.videoWidth);
+      soltarVideo(video);
+    } catch {
+      throw new Error("Não deu para ler um dos vídeos para fazer a versão vertical.");
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  return proporcoes;
+}
+
+// Cria e abre uma versão 9:16 do vídeo do post. O projeto original e o arquivo do post não mudam.
+// Os arquivos guardados são os mesmos nos dois, e só são apagados quando nenhum projeto usa.
+export async function versaoVertical({ post, nome, midia, buscar }) {
+  if (abrindo || !$("estudio").hidden) return false;
+  const projetos = await loja("projetos", l => l.getAll());
+  let dele = projetoDoPost(projetos, post, midia), arquivo;
+  if (!dele?.projeto.trechos.length) dele = null;
+  if (dele?.projeto.formato === "9:16") return abrirProjeto(dele.id);
+  if (!dele) {
+    arquivo = await buscar();
+    if (!arquivo) throw new Error("Este post não tem vídeo nem imagem. Escolha um arquivo para fazer a versão vertical.");
+  }
+  // Reaproveita a versão feita antes, desde que o original não tenha mudado.
+  const base = dele ? JSON.stringify(dele.projeto) : `${midia} ${arquivo.name} ${arquivo.size}`;
+  const pronta = projetos.filter(r => r.verticalDe === post && r.verticalBase === base && r.projeto.formato === "9:16").at(-1);
+  if (pronta) return abrirProjeto(pronta.id);
+  const titulo = `${(dele?.projeto.nome ?? nome).slice(0, 69)} (vertical)`, marca = { verticalDe: post, verticalBase: base };
+  if (!dele) {
+    if (!await criarProjeto({ nome: titulo, lista: [arquivo], formato: "9:16" })) return false;
+    Object.assign(registro, marca);
+    return salvar(true);
+  }
+  const proporcoes = await proporcoesDe(dele.projeto), novo = { ...emPe(dele.projeto, proporcoes), nome: titulo };
+  const abriu = await abrirProjeto(await loja("projetos", l => l.add({ post: null, ...marca, alterado: Date.now(), projeto: novo, capa: dele.capa })));
+  if (abriu !== false && cortadoNaAltura(dele.projeto, proporcoes)) avisar("Confira em cima e embaixo: a tela mais alta pode mostrar partes que antes ficavam cortadas.");
+  return abriu;
+}
+
 /* Abrir e fechar */
 
 export function preparar(funcoes) {
@@ -223,19 +342,23 @@ export function preparar(funcoes) {
 
 const novoProjeto = nome => ({ nome, formato: "4:5", fundo: "desfoque", cor: "#10193a", barra: false, corBarra: "#3450e6", musica: null, trechos: [], textos: [] });
 
-export async function criarProjeto({ nome = "Meu vídeo", post = null, midia = null, lista = [] } = {}) {
-  const id = await loja("projetos", l => l.add({ post, midia, alterado: Date.now(), projeto: novoProjeto(nome), capa: null }));
-  if (await abrirProjeto(id) !== false && lista.length) await adicionar(lista);
+// Devolve false quando o editor não abriu ou o arquivo não entrou.
+export async function criarProjeto({ nome = "Meu vídeo", post = null, midia = null, lista = [], formato = "4:5" } = {}) {
+  const id = await loja("projetos", l => l.add({ post, midia, alterado: Date.now(), projeto: { ...novoProjeto(nome), formato }, capa: null }));
+  if (await abrirProjeto(id) === false) return false;
+  return !lista.length || adicionar(lista);
 }
 
+// O vídeo que já nasceu deste post. "video" é o arquivo que está no post agora:
+// se ele foi trocado, o projeto antigo não serve mais.
+const projetoDoPost = (projetos, post, video) => projetos.filter(r => r.post === post && (!video || r.midia === undefined || r.midia === video)).at(-1);
+
 // Abre o vídeo que já nasceu deste post, ou começa outro com o arquivo dele.
-// "video" é o arquivo que está no post agora. Se ele foi trocado, o projeto antigo não serve mais.
-export async function editarDoPost(post, nome, video, buscar) {
-  const projetos = await loja("projetos", l => l.getAll());
-  const dele = projetos.filter(r => r.post === post && (!video || r.midia === undefined || r.midia === video)).at(-1);
+export async function editarDoPost(post, nome, video, buscar, midia = video) {
+  const dele = projetoDoPost(await loja("projetos", l => l.getAll()), post, video);
   if (dele) return abrirProjeto(dele.id);
   const arquivo = await buscar();
-  await criarProjeto({ nome, post, midia: video, lista: arquivo ? [arquivo] : [] });
+  await criarProjeto({ nome, post, midia, lista: arquivo ? [arquivo] : [] });
 }
 
 let abrindo = false;
@@ -484,7 +607,7 @@ function letraPara(texto, maior) {
   return Math.round(Math.min(maior, texto.length > 80 ? 82 : texto.length > 45 ? 98 : maior, 1500 / palavra));
 }
 
-function montarRoteiro({ cenas, visual, final, autor, imagem }) {
+function montarRoteiro({ cenas, visual, final, autor, imagem, formato }) {
   const cores = VISUAIS[visual], [letra, fundo] = cores.forte;
   const novo = { ...novoProjeto(""), visual, cor: cores.cor, barra: true, corBarra: cores.destaque, falas: [] };
   let comeco = 0;
@@ -514,12 +637,13 @@ function montarRoteiro({ cenas, visual, final, autor, imagem }) {
   if (final) cena(3.5, { cor: fundo, transicao: "deslizar" },
     { ...marcante, texto: final, tamanho: letraPara(final, 116), y: autor ? .44 : .5 },
     ...autor ? [{ ...marcante, texto: autor, tamanho: Math.min(56, letraPara(autor, 56)), y: .66 }] : []);
-  return novo;
+  return formato === "9:16" ? emPe(novo) : novo;
 }
 
 function lerRoteiro(imagem) {
-  const { cenas, autor } = roteiro;
+  const { cenas, autor, formato } = roteiro;
   return montarRoteiro({
+    formato,
     cenas: cenas.filter((_, i) => $("roteiro-cenas").querySelectorAll("input")[i].checked),
     visual: $("roteiro-visual").querySelector(":checked").value, final: $("roteiro-final").value.trim(), autor,
     imagem: $("roteiro-imagem").checked && imagem,
@@ -557,10 +681,10 @@ function tocarRoteiro() {
   requestAnimationFrame(passo);
 }
 
-export async function transformarPost({ post, midia, nome, texto, autor, imagem }) {
+export async function transformarPost({ post, midia, nome, texto, autor, imagem, formato = "4:5" }) {
   const cenas = cenasDoTexto(texto);
   if (!cenas.length) throw new Error("O post só tem links ou hashtags. Escreva uma frase para virar vídeo.");
-  roteiro = { post, midia, nome, autor, imagem, cenas, falta: /\[[^\]\n]+\]/.test(texto), quadro: imagem && await abrirImagem(imagem).catch(() => null) };
+  roteiro = { post, midia, nome, autor, imagem, formato, cenas, falta: /\[[^\]\n]+\]/.test(texto), quadro: imagem && await abrirImagem(imagem).catch(() => null) };
   let soma = 0;
   $("roteiro-cenas").replaceChildren(...cenas.map((cena, i) => {
     const linha = elemento("li"), rotulo = elemento("label"), marca = elemento("input");
@@ -572,6 +696,8 @@ export async function transformarPost({ post, midia, nome, texto, autor, imagem 
     return linha;
   }));
   $("roteiro-final").value = convite(cenas);
+  const [L, A] = FORMATOS[formato];
+  Object.assign($("roteiro-tela"), { width: 540, height: 540 * A / L });
   $("roteiro-com-imagem").hidden = !roteiro.quadro;
   $("roteiro-imagem").checked = !!roteiro.quadro;
   mudarRoteiro();
@@ -2062,6 +2188,7 @@ function mostrarPainel() {
       elemento("p", "nota", { "4:5": "Ocupa bastante espaço no feed do celular.", "1:1": "Fica bem no celular e no computador.", "9:16": "Tela cheia, como nos vídeos curtos.", "16:9": "Bom para gravações de tela e apresentações." }[projeto.formato]),
       opcoes("Visual", Object.entries(VISUAIS).map(([chave_, v]) => [chave_, v.nome]), projeto.visual, mudarVisual),
       opcoes("Espaço em volta", [["desfoque", "Desfocado"], ["cor", "Cor lisa"]], projeto.fundo, valor => { projeto.fundo = valor; }),
+      projeto.fundo === "desfoque" && temEscondido(projeto) && elemento("p", "nota", "Com algo escondido, o espaço em volta fica com cor lisa, para não mostrar o que foi coberto."),
       cores("Cor de fundo", projeto.cor, valor => { projeto.cor = valor; }),
       chave("Barra de progresso", projeto.barra, valor => { projeto.barra = valor; }),
       projeto.barra && cores("Cor da barra", projeto.corBarra, valor => { projeto.corBarra = valor; }),
@@ -2203,10 +2330,16 @@ async function comecarGeracao() {
     pronto = new File([blob], nomeLimpo(projeto.nome, "mp4"), { type: "video/mp4" });
     $("gerar-titulo").textContent = "Seu vídeo está pronto";
     $("gerado-video").src = URL.createObjectURL(pronto);
-    $("gerado-dados").textContent = `${relogio(total)} de duração, ${megas(pronto.size)}.${total < 3 ? " O LinkedIn costuma pedir pelo menos 3 segundos." : ""}`;
+    const notas = [
+      total < 3 && "As redes costumam recusar vídeos com menos de 3 segundos.",
+      total > 180 && projeto.formato === "9:16" && "Passa de 3 minutos, então o YouTube não trata como Short.",
+      // Na versão vertical, "Usar no post" criaria um rascunho sem texto.
+      registro.verticalDe && "Para publicar em outra rede, use Baixar MP4.",
+    ].filter(Boolean);
+    $("gerado-dados").textContent = [`${relogio(total)} de duração, ${megas(pronto.size)}.`, ...notas].join(" ");
     $("gerando").hidden = true;
     $("gerado").hidden = false;
-    $("usar-video").focus();
+    $(registro.verticalDe ? "baixar-video" : "usar-video").focus();
   } catch (erro) {
     $("janela-gerar").close();
     if (!(erro instanceof Cancelado)) throw new Error(`Não deu para gerar o vídeo: ${erro.message}.`);

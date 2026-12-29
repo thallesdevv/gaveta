@@ -1,7 +1,8 @@
 "use strict";
 
 const $ = id => document.getElementById(id);
-const LINKEDIN = "https://www.linkedin.com/feed/?shareActive=true";
+// Os nomes ficam aqui para a lista não depender do redes.js, que só carrega ao publicar.
+const NOME_REDE = { linkedin: "LinkedIn", instagram: "Instagram", facebook: "Facebook", shorts: "YouTube Shorts", tiktok: "TikTok" };
 // O app.py só atende nestes endereços. Fora deles, a página está na internet.
 const ONLINE = !["127.0.0.1", "localhost"].includes(location.hostname);
 const LIMITE_MIDIA = 200 * 1024 * 1024;
@@ -51,6 +52,8 @@ async function pedir(metodo, caminho, corpo, cabecalhos = {}) {
 }
 
 function avisar(mensagem, bom = false, desfazer = null) {
+  // A janela de publicar fica por cima do aviso, então o erro também aparece nela.
+  if (mensagem && !bom && $("passos").open) $("passos-aviso").textContent = mensagem;
   $("aviso").classList.toggle("bom", bom);
   $("aviso").textContent = mensagem;
   if (desfazer) $("aviso").append(botao("Desfazer", desfazer));
@@ -114,6 +117,7 @@ async function alterar(dados) {
 const titulo = post => post.texto.trim().split("\n")[0] || (post.midia_nome ? `${post.midia_tipo === "video/mp4" ? "Vídeo" : "Imagem"}: ${post.midia_nome}` : "Post sem texto");
 const local = data => new Date(data.getTime() - data.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 const atrasado = post => post.situacao === "agendado" && post.agendado_para <= local(new Date());
+const ondeFoi = post => (post.redes ?? []).map(id => NOME_REDE[id]).join(", ");
 
 function quando(texto) {
   const data = new Date(texto), hoje = new Date(), amanha = new Date();
@@ -167,6 +171,7 @@ function mostrarInicio() {
     if (resto) ficha.append(parte("span", "", resto));
     const tarde = !ideia && atrasado(item), pe = parte("small", tarde ? "atrasado" : "", ideia ? "Escrever sobre isso" : etapa === "rascunho" ? `Alterado ${quando(item.alterado_em)}` : tarde ? "Hora de publicar" : quando(item.publicado_em ?? item.agendado_para));
     if (busca) pe.prepend(`${ETAPAS[etapa][1]}. `);
+    if (etapa === "publicado") pe.append(parte("i", "onde", ondeFoi(item)));
     ficha.append(pe);
     linha.append(ficha);
     if (ideia) {
@@ -247,6 +252,7 @@ function mostrarLista() {
       data.classList.toggle("atrasado", atrasado(post));
       botao.append(data);
     }
+    if (aba === "publicado") botao.append(parte("small", "", ondeFoi(post)));
     if (post.id === atual) botao.setAttribute("aria-current", "true");
     botao.onclick = tentar(() => abrir(post.id));
     item.append(botao);
@@ -359,7 +365,7 @@ function mostrarCalendario() {
     for (const post of doDia) {
       const feito = post.situacao === "publicado";
       const marcado = botao(titulo(post), () => abrir(post.id), feito ? "marcado feito" : "marcado");
-      marcado.title = `${feito ? "Publicado" : "Agendado"}: ${titulo(post)}`;
+      marcado.title = `${feito ? `Publicado (${ondeFoi(post)})` : "Agendado"}: ${titulo(post)}`;
       dia.append(marcado);
     }
     return dia;
@@ -405,7 +411,7 @@ function mostrarResultados() {
   $("resumo").textContent = medidos.length > 1
     ? `Seu post mais visto teve ${numero(maior)} visualizações. A média é ${numero(Math.round(media))}.`
     : medidos.length ? "Anote os números de mais um post para comparar."
-      : publicados.length ? "Abra um post publicado e anote os números que o LinkedIn mostra."
+      : publicados.length ? "Abra um post publicado e anote os números que a rede mostra."
         : "Quando você publicar um post, anote aqui como ele foi.";
   mostrarSemResultados(!medidos.length && !faltam.length);
   $("caixa-tabela").hidden = $("placar").hidden = !medidos.length;
@@ -448,6 +454,8 @@ function mostrarResultados() {
 
 async function abrir(id) {
   await salvar();
+  // Um clique na notificação pode trocar de post com a janela de publicar aberta.
+  if (id !== atual) $("passos").close();
   atual = id;
   aberta = false;
   const post = posts.find(p => p.id === id);
@@ -478,7 +486,10 @@ function mostrarSituacao(post) {
   for (const campo of RESULTADOS) $(campo).value = post[campo] ?? "";
   $("tirar-data").hidden = publicado || !post.agendado_para;
   $("voltar-rascunho").hidden = !publicado;
-  $("publicar").textContent = publicado ? "Publicar de novo" : "Publicar no LinkedIn";
+  const faltam = (post.redes?.length ?? 0) < Object.keys(NOME_REDE).length;
+  $("publicar").textContent = !publicado ? "Publicar" : faltam ? "Publicar em outra rede" : "Publicar de novo";
+  $("foi-para").hidden = !publicado;
+  $("foi-para").textContent = `Publicado em: ${ondeFoi(post)}`;
   $("excluir").textContent = "Excluir";
   $("excluir").classList.remove("confirmar");
 }
@@ -556,7 +567,7 @@ function lembrar() {
     avisados.add(post.id + post.agendado_para);
     if (window.Notification?.permission !== "granted") continue;
     try {
-      const aviso = new Notification("Hora de publicar no LinkedIn", { body: titulo(post) });
+      const aviso = new Notification("Hora de publicar", { body: titulo(post) });
       aviso.onclick = () => { focus(); abrir(post.id); };
     } catch { /* O Chrome do Android não aceita: fica só o aviso na página. */ }
   }
@@ -795,7 +806,7 @@ const nomeDoVideo = post => post.texto.trim() ? titulo(post).slice(0, 60) : "Meu
 $("editar-video").onclick = tentar(() => umVideo(async editor => {
   await salvar();
   const post = posts.find(p => p.id === atual);
-  await editor.editarDoPost(post.id, nomeDoVideo(post), post.midia_tipo?.startsWith("video/") ? post.midia_arquivo : null, () => arquivoDoPost(post));
+  await editor.editarDoPost(post.id, nomeDoVideo(post), post.midia_tipo?.startsWith("video/") ? post.midia_arquivo : null, () => arquivoDoPost(post), post.midia_arquivo);
 }));
 $("post-video").onclick = tentar(() => umVideo(async editor => {
   await salvar();
@@ -813,39 +824,203 @@ $("menu").onclick = () => { $("menu").ariaExpanded = String(document.querySelect
 
 /* Publicação */
 
+// O que a janela aberta está publicando. Cada abertura cria outro objeto, então uma
+// leitura demorada de um post nunca aparece na janela de outro.
+let vez = null, moduloRedes;
+
+function carregarRedes() {
+  moduloRedes ??= import("/redes.js").catch(() => { moduloRedes = null; throw new Error("Não deu para abrir a publicação. Recarregue a página."); });
+  return moduloRedes;
+}
+
+const postDaVez = () => posts.find(p => p.id === vez.id);
+const redeDaVez = () => vez.modulo.REDES.find(rede => rede.id === vez.rede);
+// No LinkedIn vale o texto do post. Nas outras, o que a pessoa editou ou uma adaptação dele.
+const textoDaRede = post => vez.rede === "linkedin" ? post.texto.trim() : post.textos?.[vez.rede] || vez.modulo.adaptar(vez.rede, post.texto);
+const comoColar = () => matchMedia("(pointer: coarse)").matches ? "toque e segure para colar" : "cole com Ctrl+V";
+
 $("publicar").onclick = tentar(async () => {
   await salvar();
-  const post = posts.find(p => p.id === atual);
-  $("passo-midia").hidden = !post.midia_nome;
-  $("passo-comentario").hidden = !post.comentario.trim();
-  $("baixar").href = `/api/posts/${post.id}/midia`;
+  const id = atual, modulo = await carregarRedes();
+  if (id !== atual) return;
+  const post = posts.find(p => p.id === id), feitas = post.redes ?? [];
+  vez = { id, modulo, rede: modulo.REDES.find(r => !feitas.includes(r.id))?.id ?? "linkedin", arquivo: null, midia: post.midia_nome ? { tipo: post.midia_tipo, largura: null, altura: null, duracao: null, tamanho: null } : null };
+  $("rede-escolha").replaceChildren($("rede-escolha").firstElementChild, ...modulo.REDES.map(rede => {
+    const rotulo = parte("label", ""), opcao = Object.assign(document.createElement("input"), { type: "radio", name: "rede", value: rede.id });
+    opcao.onchange = () => { vez.rede = rede.id; $("passos-aviso").textContent = ""; mostrarRede(); };
+    rotulo.append(opcao, rede.nome, parte("small", "", "publicado"));
+    return rotulo;
+  }));
+  $("baixar").href = `/api/posts/${id}/midia`;
   $("baixar").download = post.midia_nome ?? "";
   $("passos-aviso").textContent = "";
+  mostrarRede();
   $("passos").showModal();
+  $("rede-escolha").querySelector(":checked").focus();
+  // O arquivo fica pronto antes do clique: compartilhar não pode esperar por ele.
+  if (post.midia_nome) lerArquivo(vez, post).catch(erro => { if (vez?.id === id) $("passos-aviso").textContent = erro.message; });
 });
 
-async function copiar(texto, mensagem) {
+async function lerArquivo(desta, post) {
+  const arquivo = await arquivoDoPost(post);
+  const medidas = await medir(arquivo);
+  if (vez !== desta) return;
+  vez.arquivo = arquivo;
+  vez.midia = { tipo: arquivo.type, tamanho: arquivo.size, ...medidas };
+  mostrarRede(false);
+}
+
+// Largura, altura e duração, quando o navegador consegue ler. Nunca falha nem trava.
+function medir(arquivo) {
+  const video = arquivo.type.startsWith("video/");
+  const peca = document.createElement(video ? "video" : "img"), endereco = URL.createObjectURL(arquivo);
+  return new Promise(pronto => {
+    const acabar = () => {
+      clearTimeout(limite);
+      pronto({
+        largura: (video ? peca.videoWidth : peca.naturalWidth) || null,
+        altura: (video ? peca.videoHeight : peca.naturalHeight) || null,
+        duracao: video && Number.isFinite(peca.duration) ? peca.duration : null,
+      });
+      peca.onload = peca.onloadedmetadata = peca.onerror = null;
+      peca.removeAttribute("src");
+      URL.revokeObjectURL(endereco);
+    };
+    const limite = setTimeout(acabar, 8000);
+    if (video) { peca.preload = "metadata"; peca.onloadedmetadata = acabar; } else peca.onload = acabar;
+    peca.onerror = acabar;
+    peca.src = endereco;
+  });
+}
+
+// Mostra a rede escolhida. O texto só é refeito quando a rede ou o post mudam,
+// para não tirar o cursor de quem está escrevendo.
+function mostrarRede(comTexto = true) {
+  const post = postDaVez(), rede = redeDaVez(), linkedin = rede.id === "linkedin", feitas = post.redes ?? [];
+  for (const opcao of $("rede-escolha").querySelectorAll("input")) {
+    opcao.checked = opcao.value === rede.id;
+    opcao.parentElement.querySelector("small").hidden = !feitas.includes(opcao.value);
+  }
+  if (comTexto) $("rede-texto").value = textoDaRede(post);
+  $("rede-texto").readOnly = linkedin;
+  $("rede-rotulo").textContent = linkedin ? "Texto do post" : `Texto para ${rede.nome}`;
+  $("rede-refazer").hidden = linkedin;
+  $("copiar-abrir").href = rede.endereco;
+  $("passo-midia").hidden = !post.midia_nome;
+  $("passo-comentario").hidden = !rede.comentario || !post.comentario.trim();
+  // Só no celular: no computador, a janela de compartilhar não leva às redes.
+  $("compartilhar").hidden = !(vez.arquivo && matchMedia("(pointer: coarse)").matches && navigator.canShare?.({ files: [vez.arquivo] }));
+  $("publiquei").disabled = false;
+  $("publiquei").textContent = feitas.includes(rede.id) ? `Não publiquei no ${rede.nome}` : `Já publiquei no ${rede.nome}`;
+  conferirRede();
+}
+
+// O que muda a cada letra: contagem, partes para copiar e problemas.
+function conferirRede() {
+  const post = postDaVez(), rede = redeDaVez(), texto = $("rede-texto").value;
+  $("rede-contagem").textContent = `${numero([...texto].length)} de ${numero(rede.limite)} caracteres`;
+  vez.partes = vez.modulo.partes(rede.id, texto);
+  const [primeira, ...outras] = vez.partes, varias = outras.length > 0;
+  $("passo-texto").textContent = `Copie ${varias ? "cada parte" : "o texto"} e abra o ${rede.nome}.`;
+  $("copiar-abrir").textContent = varias ? `Copiar ${primeira.nome.toLowerCase()} e abrir` : "Copiar e abrir";
+  $("rede-partes").replaceChildren(...outras.map(outra => botao(`Copiar ${outra.nome.toLowerCase()}`, () => copiarParte(outra))));
+  const problemas = vez.modulo.conferir(rede.id, texto, vez.midia);
+  const linhas = problemas.map(({ tipo, texto }) => parte("li", tipo, `${tipo === "impede" ? "Precisa arrumar" : "Atenção"}: ${texto}`));
+  // Trocar a lista sem mudança faria o leitor de tela repetir tudo.
+  if (linhas.map(l => l.textContent).join() !== [...$("rede-problemas").children].map(l => l.textContent).join()) $("rede-problemas").replaceChildren(...linhas);
+  const semVideo = !post.midia_tipo?.startsWith("video/") && ["shorts", "tiktok"].includes(rede.id);
+  $("vertical").hidden = !semVideo && !problemas.some(p => p.vertical);
+}
+
+async function copiar(texto, mensagem, falha = "O navegador não deixou copiar. Selecione o texto e copie.") {
   try {
     await navigator.clipboard.writeText(texto);
     $("passos-aviso").textContent = mensagem;
-    return true;
   } catch {
-    $("passos-aviso").textContent = "O navegador não deixou copiar. Copie o texto direto do editor.";
-    return false;
+    $("passos-aviso").textContent = falha;
   }
 }
 
-$("copiar-abrir").onclick = async () => {
-  if (await copiar($("texto").value.trim(), `Texto copiado. No LinkedIn, ${matchMedia("(pointer: coarse)").matches ? "toque e segure para colar" : "cole com Ctrl+V"}.`)) open(LINKEDIN, "_blank", "noopener");
+function copiarParte({ nome, texto }) {
+  if (!texto) { $("passos-aviso").textContent = "Não há texto para copiar."; return; }
+  return copiar(texto, `${nome} ${nome === "Descrição" ? "copiada" : "copiado"}. No ${redeDaVez().nome}, ${comoColar()}.`);
+}
+
+$("rede-texto").oninput = () => {
+  if (vez.rede === "linkedin" || vez.id !== atual) return;
+  anotar("textos", { ...postDaVez().textos, [vez.rede]: $("rede-texto").value });
+  conferirRede();
 };
-$("copiar-comentario").onclick = () => copiar($("comentario").value.trim(), "Comentário copiado.");
+$("rede-refazer").onclick = () => {
+  if (vez.id !== atual) return;
+  const textos = { ...postDaVez().textos };
+  delete textos[vez.rede];
+  anotar("textos", textos);
+  mostrarRede();
+  $("passos-aviso").textContent = "Texto refeito a partir do post.";
+};
+// É um link de verdade, que o navegador não bloqueia. A cópia começa no mesmo clique.
+$("copiar-abrir").onclick = () => { copiarParte(vez.partes[0]); };
+$("compartilhar").onclick = () => {
+  const texto = $("rede-texto").value.trim();
+  // Alguns aplicativos descartam o texto, então ele vai copiado também.
+  if (texto) copiar(texto, "Texto copiado. Se o aplicativo abrir sem ele, toque e segure para colar.", "Não deu para copiar o texto. Se o aplicativo abrir sem ele, volte e copie.");
+  navigator.share({ files: [vez.arquivo], text: texto }).catch(erro => {
+    if (erro.name !== "AbortError") $("passos-aviso").textContent = "Não deu para compartilhar. Baixe o arquivo e envie pelo aplicativo.";
+  });
+};
+$("copiar-comentario").onclick = () => copiar($("comentario").value.trim(), "Comentário copiado.", "O navegador não deixou copiar. Copie o comentário direto do editor.");
 $("fechar-passos").onclick = () => $("passos").close();
-$("publiquei").onclick = tentar(async () => {
+// Solta o arquivo da memória. Se a janela já foi reaberta, fica como está.
+$("passos").onclose = () => { if (!$("passos").open) vez = null; };
+
+$("fazer-vertical").onclick = tentar(async () => {
+  const id = vez.id;
+  // O editor abre por baixo de qualquer janela, então esta sai antes.
   $("passos").close();
-  await alterar({ publicado: true });
-  await abrir(atual);
-  lembrar();
+  await umVideo(async editor => {
+    await salvar();
+    if (id !== atual) return;
+    const post = posts.find(p => p.id === id);
+    if (post.midia_nome) {
+      await editor.versaoVertical({ post: id, nome: nomeDoVideo(post), midia: post.midia_arquivo, buscar: () => arquivoDoPost(post) });
+    } else {
+      await editor.transformarPost({ post: id, midia: post.midia_arquivo, nome: nomeDoVideo(post), texto: post.texto, autor: perfil.nome?.trim() ?? "", imagem: null, formato: "9:16" });
+    }
+  });
 });
+
+// Marca só a rede escolhida e passa para a próxima que falta. Se já estava marcada, desmarca.
+$("publiquei").onclick = async () => {
+  const desta = vez, id = desta.id, rede = redeDaVez();
+  $("publiquei").disabled = true;
+  try {
+    await salvar();
+    const post = posts.find(p => p.id === id), feitas = post.redes ?? [], tirar = feitas.includes(rede.id);
+    const redes = tirar ? feitas.filter(r => r !== rede.id) : [...feitas, rede.id], publicado = redes.length > 0;
+    // Sem repetir "publicado", a data da primeira publicação não muda.
+    const novo = await pedir("PATCH", `/posts/${id}`, { redes, ...(publicado !== (post.situacao === "publicado") && { publicado }) });
+    trocar({ ...novo, ...(id === atual && pendente) });
+    if (id === atual) await abrir(id);
+    lembrar();
+    if (vez !== desta) return;
+    if (tirar) {
+      mostrarRede();
+      $("passos-aviso").textContent = `${rede.nome} desmarcado.`;
+      return;
+    }
+    const todas = vez.modulo.REDES, lugar = todas.findIndex(r => r.id === rede.id);
+    const proxima = [...todas.slice(lugar + 1), ...todas.slice(0, lugar)].find(r => !novo.redes.includes(r.id));
+    if (proxima) vez.rede = proxima.id;
+    mostrarRede();
+    $("passos-aviso").textContent = `Marcado como publicado no ${rede.nome}. ${proxima ? `Agora: ${proxima.nome}.` : "Não falta nenhuma rede."}`;
+    $("rede-escolha").querySelector(":checked").focus();
+  } catch (erro) {
+    if (vez !== desta) return avisar(erro.message);
+    $("publiquei").disabled = false;
+    $("passos-aviso").textContent = erro.message;
+  }
+};
 
 $("abrir-perfil").onclick = () => {
   $("perfil-nome").value = perfil.nome;

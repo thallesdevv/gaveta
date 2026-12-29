@@ -2,6 +2,8 @@
 // guarda tudo no navegador da pessoa. Nada é enviado para a internet.
 
 const LIMITES = { texto: 3000, comentario: 1250 };
+// A ordem em que as redes são guardadas e mostradas.
+const REDES = ["linkedin", "instagram", "facebook", "shorts", "tiktok"];
 const RESULTADOS = ["visualizacoes", "reacoes", "total_comentarios"];
 const MIDIAS = { "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp", "video/mp4": ".mp4" };
 
@@ -58,7 +60,9 @@ function agora() {
   return new Date(data - data.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
 }
 
-const mostrar = post => ({ ...post, situacao: post.publicado_em ? "publicado" : post.agendado_para ? "agendado" : "rascunho" });
+// Registros antigos não têm redes: o que já saiu foi no LinkedIn.
+const completo = post => ({ ...post, redes: post.redes ?? (post.publicado_em ? ["linkedin"] : []), textos: post.textos ?? {} });
+const mostrar = post => ({ ...completo(post), situacao: post.publicado_em ? "publicado" : post.agendado_para ? "agendado" : "rascunho" });
 
 async function obter(lojas, id) {
   const post = await promessa(lojas("posts").get(id));
@@ -72,28 +76,47 @@ function texto(valor, limite) {
   return valor;
 }
 
-async function criar(lojas, valor = "", comentario = "") {
+function redes(valor) {
+  if (!Array.isArray(valor) || !valor.every(rede => REDES.includes(rede))) throw new Falha("lista de redes inválida");
+  return REDES.filter(rede => valor.includes(rede));
+}
+
+// Só os textos ajustados; o do LinkedIn é o próprio texto do post.
+function textos(valor) {
+  if (!valor || typeof valor !== "object" || Array.isArray(valor)
+    || !Object.keys(valor).every(rede => REDES.indexOf(rede) > 0)) throw new Falha("textos por rede inválidos");
+  return Object.fromEntries(Object.entries(valor).map(([rede, t]) => [rede, texto(t, 5000)]).filter(([, t]) => t));
+}
+
+async function criar(lojas, valor = "", comentario = "", ajustados = {}) {
   const post = {
     texto: texto(valor, LIMITES.texto), comentario, agendado_para: null, publicado_em: null,
     midia_arquivo: null, midia_nome: null, midia_tipo: null, alterado_em: agora(),
-    visualizacoes: null, reacoes: null, total_comentarios: null,
+    visualizacoes: null, reacoes: null, total_comentarios: null, redes: [], textos: ajustados,
   };
   return mostrar({ ...post, id: await promessa(lojas("posts").add(post)) });
 }
 
 async function alterar(lojas, id, dados) {
-  const post = await obter(lojas, id);
+  const post = completo(await obter(lojas, id));
   for (const [campo, valor] of Object.entries(dados)) {
     if (campo in LIMITES) post[campo] = texto(valor, LIMITES[campo]);
     else if (campo === "agendado_para") {
       if (valor !== null && !/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(valor)) throw new Falha("data ou hora inválida");
       post.agendado_para = valor && valor.slice(0, 16);
-    } else if (campo === "publicado") post.publicado_em = valor ? agora() : null;
+    } else if (campo === "publicado") {
+      post.publicado_em = valor ? agora() : null;
+      if (!valor) post.redes = [];
+      else if (!post.redes.length) post.redes = ["linkedin"];
+    } else if (campo === "redes" || campo === "textos") continue;
     else if (RESULTADOS.includes(campo)) {
       if (valor !== null && !(Number.isInteger(valor) && valor >= 0 && valor <= 1e9)) throw new Falha("o número é inválido");
       post[campo] = valor;
     } else throw new Falha("campo desconhecido");
   }
+  // Por último: o que veio no pedido vale mais que o efeito de "publicado".
+  if ("redes" in dados) post.redes = redes(dados.redes);
+  if ("textos" in dados) post.textos = textos(dados.textos);
   post.alterado_em = agora();
   await promessa(lojas("posts").put(post));
   return mostrar(post);
@@ -141,7 +164,7 @@ async function responder(pedido, caminho) {
       await promessa(l("posts").delete(id));
       return {};
     },
-    "POST posts/id/duplicar": async l => { const post = await obter(l, id); return criar(l, post.texto, post.comentario); },
+    "POST posts/id/duplicar": async l => { const post = await obter(l, id); return criar(l, post.texto, post.comentario, post.textos); },
     "PUT posts/id/midia": l => trocarMidia(l, id, blob, decodeURIComponent(pedido.headers.get("X-Nome") ?? "arquivo")),
     "DELETE posts/id/midia": l => trocarMidia(l, id, null, null),
     "GET ideias": async l => (await promessa(l("ideias").getAll())).reverse(),
@@ -202,7 +225,7 @@ async function enviarCopia() {
     promessa(l("posts").getAll()), promessa(l("ideias").getAll()), promessa(l("perfil").get("eu")),
     promessa(l("midias").getAllKeys()), promessa(l("midias").getAll()),
   ]));
-  const arquivos = [["gaveta.json", new Blob([JSON.stringify({ posts, ideias, perfil }, null, 2)])], ...nomes.map((nome, i) => [`midias/${nome}`, blobs[i]])];
+  const arquivos = [["gaveta.json", new Blob([JSON.stringify({ posts: posts.map(completo), ideias, perfil }, null, 2)])], ...nomes.map((nome, i) => [`midias/${nome}`, blobs[i]])];
   const partes = [], indice = [];
   let lugar = 0, tamanhoIndice = 0;
   for (const [nome, blob] of arquivos) {
@@ -280,6 +303,9 @@ async function restaurarCopia(zip) {
       agendado_para: horario(post.agendado_para), publicado_em: horario(post.publicado_em), alterado_em: horario(post.alterado_em) ?? agora(),
       midia_arquivo: midia && crypto.randomUUID() + MIDIAS[post.midia_tipo], midia_nome: midia && String(post.midia_nome ?? "arquivo"), midia_tipo: midia && post.midia_tipo,
     };
+    // Cópias antigas não têm estes campos. Eles não contam na comparação.
+    if (post.redes != null) novo.redes = redes(post.redes);
+    if (post.textos != null) novo.textos = textos(post.textos);
     for (const campo of RESULTADOS) novo[campo] = Number.isInteger(post[campo]) && post[campo] >= 0 ? post[campo] : null;
     return [novo, midia, midia && await mesmaMidia(novo, midia, crc(`midias/${post.midia_arquivo}`))];
   }));

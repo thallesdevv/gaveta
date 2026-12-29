@@ -1,7 +1,7 @@
 # Gaveta
 
-Um lugar para escrever, organizar e planejar seus posts do LinkedIn, com editor
-de vídeo. No computador, roda em Python puro, sem instalar mais nada.
+Um lugar para escrever, organizar e planejar seus posts, com editor de vídeo,
+e publicar no LinkedIn, Instagram, Facebook, YouTube Shorts e TikTok. No computador, roda em Python puro, sem instalar mais nada.
 
 **Use agora:** https://gaveta-lovat.vercel.app
 
@@ -16,8 +16,9 @@ de vídeo. No computador, roda em Python puro, sem instalar mais nada.
 - **Organizar:** rascunhos, agendados e publicados em listas separadas.
 - **Planejar:** calendário do mês, com um clique para marcar um post no dia.
 - **Lembrar:** avisa quando chega a hora de publicar.
-- **Publicar:** copia o texto, abre o LinkedIn e guia o envio do arquivo e do
-  primeiro comentário.
+- **Publicar em cinco redes:** LinkedIn, Instagram, Facebook, YouTube Shorts e TikTok.
+  Ajusta o texto para cada uma, avisa o que falta, copia, abre a rede e guia o envio
+  do arquivo e, onde faz sentido, do primeiro comentário. Você marca onde já publicou.
 - **Comparar:** você anota visualizações, reações e comentários, e a tela de
   resultados mostra o que funcionou melhor.
 - **Tirar dúvidas:** um ajudante no canto da tela responde sobre o Gaveta e, se você
@@ -86,8 +87,10 @@ Requer Python 3.10 ou mais recente. A página abre em http://127.0.0.1:8765.
 
 ## Limites
 
-- O Gaveta **não publica sozinho**. O LinkedIn só permite isso a aplicativos
-  autorizados, então o envio final é seu.
+- O Gaveta **não publica sozinho**. As redes só permitem isso a aplicativos que elas
+  autorizam, então o envio final é seu.
+- Os limites de cada rede mudam sem aviso, então confira o que a própria rede mostra
+  antes de publicar.
 - O lembrete só aparece com o Gaveta aberto no navegador.
 - A legenda automática erra nomes e palavras parecidas, então confira a lista
   antes de gerar. Em um aparelho com pouca memória, ela pode não abrir.
@@ -117,9 +120,10 @@ e do computador para o site.
 | [pagina/filme.js](pagina/filme.js) | Leitura, desenho e geração dos vídeos |
 | [pagina/estudio.js](pagina/estudio.js) | Tela do editor de vídeo |
 | [pagina/roteiro.js](pagina/roteiro.js) | Divide o texto do post em cenas |
+| [pagina/redes.js](pagina/redes.js) | Texto e limites de cada rede |
 | [pagina/voz/](pagina/voz) | Legenda automática |
 | [vercel.json](vercel.json) | Publicação da versão online |
-| [testes/](testes) | Testes do banco, da API, da cópia online e das cenas |
+| [testes/](testes) | Testes do banco, da API, da cópia online, das cenas e das redes |
 
 O servidor só aceita conexões deste computador e recusa pedidos de outros sites.
 
@@ -129,10 +133,10 @@ Rodam sozinhos no GitHub a cada envio, em [testes.yml](.github/workflows/testes.
 
 ```bash
 python -m unittest discover -s testes -t .
-node --test testes/online.test.mjs testes/roteiro.test.mjs
+node --test testes/online.test.mjs testes/roteiro.test.mjs testes/redes.test.mjs
 ```
 
-O segundo testa a cópia da versão online e as cenas do vídeo, e precisa do Node 22 ou mais recente.
+O segundo testa a cópia da versão online, as cenas do vídeo e o texto de cada rede, e precisa do Node 22 ou mais recente.
 
 ## Se uma versão nova der problema
 

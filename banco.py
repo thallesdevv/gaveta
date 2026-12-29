@@ -1,5 +1,6 @@
 """Guarda os posts em um arquivo SQLite."""
 
+import json
 import sqlite3
 from collections.abc import Callable
 from contextlib import closing
@@ -10,8 +11,13 @@ from typing import Any
 LIMITE_TEXTO = 3000
 LIMITE_COMENTARIO = 1250
 LIMITE_IDEIA = 280
+LIMITE_TEXTO_REDE = 5000
+# A ordem em que as redes são guardadas e mostradas.
+REDES = ("linkedin", "instagram", "facebook", "shorts", "tiktok")
 RESULTADOS = ("visualizacoes", "reacoes", "total_comentarios")
-CAMPOS = {"texto", "comentario", "agendado_para", "publicado", *RESULTADOS}
+CAMPOS = {
+    "texto", "comentario", "agendado_para", "publicado", "redes", "textos", *RESULTADOS
+}
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS posts (
@@ -77,6 +83,27 @@ def _horario(valor: Any, precisao: str = "minutes") -> str | None:
     return horario.isoformat(timespec=precisao)
 
 
+def _redes(valor: Any) -> list[str]:
+    if not isinstance(valor, list) or not all(rede in REDES for rede in valor):
+        raise ValueError("lista de redes inválida")
+    return [rede for rede in REDES if rede in valor]
+
+
+def _textos(valor: Any) -> dict[str, str]:
+    """Só os textos ajustados; o do LinkedIn é o próprio texto do post."""
+    if not isinstance(valor, dict) or not valor.keys() <= set(REDES[1:]):
+        raise ValueError("textos por rede inválidos")
+    textos = {
+        rede: _texto(texto, "o texto da rede", LIMITE_TEXTO_REDE)
+        for rede, texto in valor.items()
+    }
+    return {rede: texto for rede, texto in textos.items() if texto}
+
+
+def _json(valor: Any) -> str:
+    return json.dumps(valor, ensure_ascii=False)
+
+
 class Banco:
     """Operações sobre os posts e o perfil."""
 
@@ -87,9 +114,11 @@ class Banco:
             conexao.executescript(ESQUEMA)
             # Bancos da primeira versão ainda não têm os resultados.
             existentes = {c["name"] for c in conexao.execute("PRAGMA table_info(posts)")}
-            for coluna in RESULTADOS:
+            # Nem as redes: vazias (NULL), valem o que a data de publicação indica.
+            novas = dict.fromkeys(RESULTADOS, "INTEGER") | {"redes": "TEXT", "textos": "TEXT"}
+            for coluna, tipo in novas.items():
                 if coluna not in existentes:
-                    conexao.execute(f"ALTER TABLE posts ADD COLUMN {coluna} INTEGER")
+                    conexao.execute(f"ALTER TABLE posts ADD COLUMN {coluna} {tipo}")
             conexao.commit()
 
     def _abrir(self) -> sqlite3.Connection:
@@ -104,6 +133,11 @@ class Banco:
     @staticmethod
     def _post(linha: sqlite3.Row) -> dict[str, Any]:
         post = dict(linha)
+        if post["redes"] is None:
+            post["redes"] = ["linkedin"] if post["publicado_em"] else []
+        else:
+            post["redes"] = json.loads(post["redes"])
+        post["textos"] = json.loads(post["textos"] or "{}")
         if post["publicado_em"]:
             post["situacao"] = "publicado"
         elif post["agendado_para"]:
@@ -135,7 +169,7 @@ class Banco:
 
     def alterar(self, id_: int, dados: dict[str, Any]) -> dict[str, Any]:
         """Altera só os campos recebidos."""
-        self.obter(id_)
+        post = self.obter(id_)
         desconhecidos = dados.keys() - CAMPOS
         if desconhecidos:
             raise ValueError(f"campo desconhecido: {', '.join(sorted(desconhecidos))}")
@@ -152,16 +186,25 @@ class Banco:
             if not isinstance(dados["publicado"], bool):
                 raise ValueError("publicado deve ser verdadeiro ou falso")
             colunas["publicado_em"] = _agora() if dados["publicado"] else None
+            if not dados["publicado"]:
+                colunas["redes"] = _json([])
+            elif not post["redes"]:
+                colunas["redes"] = _json(["linkedin"])
+        if "redes" in dados:
+            colunas["redes"] = _json(_redes(dados["redes"]))
+        if "textos" in dados:
+            colunas["textos"] = _json(_textos(dados["textos"]))
         for campo in RESULTADOS:
             if campo in dados:
                 colunas[campo] = _numero(dados[campo], campo)
         return self._gravar(id_, colunas)
 
     def duplicar(self, id_: int) -> dict[str, Any]:
-        """Cria um rascunho com o mesmo texto e o mesmo comentário."""
+        """Cria um rascunho com os mesmos textos e o mesmo comentário."""
         post = self.obter(id_)
         novo = self.criar(post["texto"])
-        return self.alterar(novo["id"], {"comentario": post["comentario"]})
+        dados = {"comentario": post["comentario"], "textos": post["textos"]}
+        return self.alterar(novo["id"], dados)
 
     def definir_midia(
         self, id_: int, arquivo: str | None, nome: str | None, tipo: str | None
@@ -248,6 +291,11 @@ class Banco:
                     or _agora(),
                     **{c: _numero(post.get(c), c) for c in RESULTADOS},
                 }
+                # Cópias antigas não têm estes campos. Eles não contam na comparação.
+                if post.get("redes") is not None:
+                    colunas["redes"] = _json(_redes(post["redes"]))
+                if post.get("textos") is not None:
+                    colunas["textos"] = _json(_textos(post["textos"]))
                 iguais = existentes.get(tuple(colunas[c] for c in chave), [])
                 if any(ja_tem_midia(post, arquivo) for arquivo in iguais):
                     continue

@@ -104,6 +104,94 @@ class TestBanco(unittest.TestCase):
         self.assertEqual(copia["situacao"], "rascunho")
         self.assertIsNone(copia["visualizacoes"])
 
+    def test_post_novo_nao_tem_rede_nem_texto_proprio(self):
+        post = self.banco.criar("Oi")
+        self.assertEqual((post["redes"], post["textos"]), ([], {}))
+        ideia = self.banco.criar_ideia("Tema")
+        post = self.banco.escrever_ideia(ideia["id"])
+        self.assertEqual((post["redes"], post["textos"]), ([], {}))
+
+    def test_post_publicado_antigo_conta_como_linkedin(self):
+        antigo = self.arquivo.with_name("antigo.db")
+        with closing(sqlite3.connect(antigo)) as conexao, conexao:
+            conexao.executescript(
+                """
+                CREATE TABLE posts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    texto TEXT NOT NULL DEFAULT '', comentario TEXT NOT NULL DEFAULT '',
+                    agendado_para TEXT, publicado_em TEXT, midia_arquivo TEXT,
+                    midia_nome TEXT, midia_tipo TEXT, alterado_em TEXT NOT NULL,
+                    visualizacoes INTEGER, reacoes INTEGER, total_comentarios INTEGER
+                );
+                INSERT INTO posts (texto, publicado_em, reacoes, alterado_em)
+                    VALUES ('Saiu', '2026-01-02T09:00:00', 4, '2026-01-02T09:00:00');
+                INSERT INTO posts (texto, alterado_em) VALUES ('Rascunho', '2026-01-01');
+                """
+            )
+        for _ in range(2):
+            banco = Banco(antigo)
+        rascunho, saiu = banco.listar()
+        self.assertEqual((saiu["redes"], saiu["textos"]), (["linkedin"], {}))
+        self.assertEqual((saiu["texto"], saiu["reacoes"]), ("Saiu", 4))
+        self.assertEqual(saiu["publicado_em"], "2026-01-02T09:00:00")
+        self.assertEqual((rascunho["redes"], rascunho["textos"]), ([], {}))
+
+    def test_redes_sem_repetir_e_em_ordem(self):
+        id_ = self.banco.criar()["id"]
+        post = self.banco.alterar(id_, {"redes": ["tiktok", "instagram", "tiktok", "linkedin"]})
+        self.assertEqual(post["redes"], ["linkedin", "instagram", "tiktok"])
+        # Marcar a rede não mexe na data.
+        self.assertIsNone(post["publicado_em"])
+
+    def test_textos_trocam_inteiros_e_vazio_sai(self):
+        id_ = self.banco.criar()["id"]
+        self.banco.alterar(id_, {"textos": {"instagram": "a", "tiktok": "b"}})
+        post = self.banco.alterar(id_, {"textos": {"facebook": "c" * 5000, "shorts": ""}})
+        self.assertEqual(post["textos"], {"facebook": "c" * 5000})
+        self.assertEqual(Banco(self.arquivo).obter(id_)["textos"], post["textos"])
+
+    def test_recusa_redes_e_textos_invalidos(self):
+        id_ = self.banco.criar()["id"]
+        for dados in (
+            {"redes": "instagram"},
+            {"redes": None},
+            {"redes": ["orkut"]},
+            {"redes": [1]},
+            {"redes": [{}]},
+            {"textos": None},
+            {"textos": []},
+            {"textos": {"linkedin": "x"}},
+            {"textos": {"orkut": "x"}},
+            {"textos": {"instagram": 1}},
+            {"textos": {"instagram": None}},
+            {"textos": {"instagram": "a" * 5001}},
+        ):
+            with self.subTest(dados=str(dados)[:40]), self.assertRaises(ValueError):
+                self.banco.alterar(id_, dados)
+
+    def test_publicar_e_despublicar_acertam_as_redes(self):
+        id_ = self.banco.criar()["id"]
+        post = self.banco.alterar(id_, {"publicado": True})
+        self.assertEqual(post["redes"], ["linkedin"])
+        data = post["publicado_em"]
+        post = self.banco.alterar(id_, {"redes": []})
+        self.assertEqual((post["redes"], post["publicado_em"]), ([], data))
+        post = self.banco.alterar(id_, {"publicado": False})
+        post = self.banco.alterar(id_, {"redes": ["instagram"], "publicado": True})
+        self.assertEqual(post["redes"], ["instagram"])
+        post = self.banco.alterar(id_, {"publicado": True})
+        self.assertEqual(post["redes"], ["instagram"])
+        post = self.banco.alterar(id_, {"publicado": False})
+        self.assertEqual(post["redes"], [])
+        post = self.banco.alterar(id_, {"publicado": False, "redes": ["tiktok"]})
+        self.assertEqual(post["redes"], ["tiktok"])
+
+    def test_duplicar_leva_os_textos_e_nao_as_redes(self):
+        id_ = self.banco.criar("Texto")["id"]
+        self.banco.alterar(id_, {"textos": {"instagram": "Outro"}, "publicado": True})
+        copia = self.banco.duplicar(id_)
+        self.assertEqual((copia["textos"], copia["redes"]), ({"instagram": "Outro"}, []))
+
     def test_post_inexistente(self):
         with self.assertRaises(NaoEncontrado):
             self.banco.alterar(99, {"texto": "x"})
@@ -240,6 +328,47 @@ class TestServidor(unittest.TestCase):
         self.assertEqual(self.pedir("POST", "/api/copia", copia)[1]["perfil"], 1)
         self.assertEqual(self.pedir("GET", "/api/perfil")[1], ana)
 
+    def test_cabem_os_textos_de_todas_as_redes(self):
+        id_ = self.pedir("POST", "/api/posts", {})[1]["id"]
+        # No pior caso, cada emoji ocupa 12 bytes no pedido.
+        longo = "🔹" * 5000
+        textos = dict.fromkeys(("instagram", "facebook", "shorts", "tiktok"), longo)
+        dados = {"texto": "🔹" * 3000, "comentario": "🔹" * 1250, "textos": textos}
+        codigo, post = self.pedir("PATCH", f"/api/posts/{id_}", dados)
+        self.assertEqual((codigo, post["textos"]), (200, textos))
+
+    def test_copia_leva_redes_e_textos(self):
+        id_ = self.pedir("POST", "/api/posts", {"texto": "Oi"})[1]["id"]
+        dados = {"publicado": True, "redes": ["linkedin", "shorts"], "textos": {"shorts": "Curto"}}
+        self.pedir("PATCH", f"/api/posts/{id_}", dados)
+        copia = self.pedir("GET", "/api/copia")[1]
+        # Mudar as redes ou os textos não faz o post parecer outro.
+        self.pedir("PATCH", f"/api/posts/{id_}", {"redes": [], "textos": {}})
+        self.assertEqual(self.pedir("POST", "/api/copia", copia)[1]["posts"], 0)
+        self.pedir("DELETE", f"/api/posts/{id_}")
+        self.assertEqual(self.pedir("POST", "/api/copia", copia)[1]["posts"], 1)
+        post = self.pedir("GET", "/api/posts")[1][0]
+        self.assertEqual((post["redes"], post["textos"]), (["linkedin", "shorts"], {"shorts": "Curto"}))
+
+    def test_restaura_copia_antiga_e_recusa_rede_invalida(self):
+        def pacote(*posts):
+            saida = io.BytesIO()
+            with zipfile.ZipFile(saida, "w") as zip_:
+                zip_.writestr("gaveta.json", json.dumps({"posts": posts, "ideias": []}))
+            return saida.getvalue()
+
+        bom = {"texto": "Bom", "comentario": ""}
+        for ruim in ({"redes": ["orkut"]}, {"redes": "linkedin"}, {"textos": {"linkedin": "x"}}, {"textos": []}):
+            corpo = pacote(bom, {**bom, "texto": "Ruim", **ruim})
+            self.assertEqual(self.pedir("POST", "/api/copia", corpo)[0], 400, ruim)
+        self.assertEqual(self.pedir("GET", "/api/posts")[1], [])
+
+        saiu = {**bom, "texto": "Saiu", "publicado_em": "2026-01-02T09:00:00"}
+        self.assertEqual(self.pedir("POST", "/api/copia", pacote(bom, saiu))[1]["posts"], 2)
+        posts = self.pedir("GET", "/api/posts")[1]
+        self.assertEqual([p["redes"] for p in posts], [["linkedin"], []])
+        self.assertEqual([p["textos"] for p in posts], [{}, {}])
+
     def test_salvar_funciona_durante_a_restauracao(self):
         banco = self.servidor.banco
         post = {"comentario": "", "midia_tipo": "image/png"}
@@ -281,7 +410,7 @@ class TestServidor(unittest.TestCase):
         self.assertRegex(arquivos[0], r"^[0-9a-f]{32}\.png$")
 
     def test_entrega_a_pagina_e_so_ela(self):
-        for caminho in ("/", "/app.js", "/estudio.js", "/filme.js", "/narracao.js", "/roteiro.js", "/estudio.css"):
+        for caminho in ("/", "/app.js", "/estudio.js", "/filme.js", "/narracao.js", "/roteiro.js", "/redes.js", "/estudio.css"):
             self.assertEqual(self.pedir("GET", caminho)[0], 200, caminho)
         for caminho in ("/banco.py", "/online.js", "/../app.py"):
             self.assertEqual(self.pedir("GET", caminho)[0], 404, caminho)

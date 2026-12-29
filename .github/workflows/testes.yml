@@ -15,4 +15,4 @@ jobs:
         with:
           node-version: 22
       - run: python -m unittest discover -s testes -t .
-      - run: node --test testes/online.test.mjs testes/roteiro.test.mjs
+      - run: node --test testes/online.test.mjs testes/roteiro.test.mjs testes/redes.test.mjs
