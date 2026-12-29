@@ -151,7 +151,7 @@
       <button id="abrir-copia-video">Abrir cópia</button>
       <input type="file" id="arquivo-video" accept=".gaveta-video" hidden>
     </div></div>
-    <div id="sem-videos" class="cartao">
+    <div id="sem-videos" class="cartao vago">
       <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.500v5l4.500-2.500z"/></svg>
       <strong>Seu primeiro vídeo começa aqui</strong>
       <p>Grave a tela ou a câmera, ou abra um arquivo do computador.</p>
@@ -182,6 +182,12 @@
       <h2>Resultados</h2>
       <p id="resumo"></p>
     </div></div>
+    <div id="sem-resultados" class="cartao vago" hidden>
+      <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-7M12 20V4M19 20v-11"/></svg>
+      <strong></strong>
+      <p></p>
+      <button class="forte"></button>
+    </div>
     <dl id="placar"></dl>
     <div class="cartao" id="caixa-tabela"><table id="tabela">
       <thead><tr><th>Post</th><th>Visualizações</th><th>Reações</th><th>Comentários</th><th>Interação</th></tr></thead>
@@ -465,6 +471,7 @@
 </section>
 
 <dialog id="vindas" aria-labelledby="vindas-titulo">
+<div>
   <svg class="marca" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#16202e"/><path d="M8 8.500h16v15H8zM8 16h16M14 12.200h4M14 19.800h4" fill="none" stroke="#fff" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"/></svg>
   <h2 id="vindas-titulo">Boas-vindas ao Gaveta</h2>
   <p>Planeje, escreva e publique no LinkedIn em um só lugar. Grátis e sem cadastro.</p>
@@ -478,6 +485,18 @@
     <button class="forte" id="vindas-comecar">Começar</button>
     <button id="vindas-ouvir" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h4l5 4v-13l-5 4zM16.500 9a4.500 4.500 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/></svg><span>Ouvir</span></button>
   </div>
+</div>
+<div class="exemplo" aria-hidden="true">
+  <p>Um exemplo de post</p>
+  <article>
+    <div class="autor"><span class="rosto">V</span><div><strong>Você</strong><small>Seu título profissional</small></div></div>
+    <p>Eu travava na hora de escrever. Hoje começo com meio post pronto.
+
+O que mudou: anoto a ideia quando ela aparece… <span>mais</span></p>
+    <div class="quadro"><i></i>3 passos para postar toda semana</div>
+  </article>
+  <span class="marcado" data-situacao="agendado"><svg class="ic" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Agendado: terça, 09:00</span>
+</div>
 </dialog>
 <script src="/app.js"></script>
 <script src="/ajudante.js"></script>

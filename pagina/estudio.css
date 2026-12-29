@@ -8,10 +8,6 @@
 #lista-videos strong { width: 100%; font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
 /* Sem nenhum vídeo, basta o botão do meio. */
 #videos:has(#sem-videos:not([hidden])) #novo-video { display: none; }
-#sem-videos { display: grid; justify-items: center; padding: 48px 24px; text-align: center; }
-#sem-videos svg { width: 32px; height: 32px; margin-bottom: 14px; color: var(--suave); stroke-width: 1.4; }
-#sem-videos strong { font-size: 1.05rem; font-weight: 600; }
-#sem-videos p { margin-bottom: 20px; color: var(--suave); }
 #videos > .nota { margin-top: 28px; }
 
 /* Estúdio */

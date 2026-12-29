@@ -72,7 +72,7 @@ function trocar(post) {
 /* Salvamento automático */
 
 function anotar(campo, valor) {
-  Object.assign(posts.find(p => p.id === atual), { [campo]: valor });
+  Object.assign(posts.find(p => p.id === atual), { [campo]: valor, alterado_em: local(new Date()) });
   pendente[campo] = valor;
   $("salvo").textContent = "Salvando…";
   clearTimeout(espera);
@@ -109,7 +109,8 @@ async function alterar(dados) {
 
 /* Lista */
 
-const titulo = post => post.texto.trim().split("\n")[0] || "Post sem texto";
+// Sem texto, o nome do arquivo ajuda a saber qual é.
+const titulo = post => post.texto.trim().split("\n")[0] || (post.midia_nome ? `${post.midia_tipo === "video/mp4" ? "Vídeo" : "Imagem"}: ${post.midia_nome}` : "Post sem texto");
 const local = data => new Date(data.getTime() - data.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 const atrasado = post => post.situacao === "agendado" && post.agendado_para <= local(new Date());
 
@@ -132,6 +133,7 @@ const parte = (nome, classe, texto = "") => Object.assign(document.createElement
 
 // A tela inicial: quantos posts há em cada etapa e os posts da etapa escolhida.
 function mostrarInicio() {
+  $("vazio").classList.remove("abrindo");
   const hora = new Date().getHours(), nome = perfil.nome?.trim().split(" ")[0];
   $("saudacao").textContent = `${hora < 5 || hora >= 18 ? "Boa noite" : hora < 12 ? "Bom dia" : "Boa tarde"}${nome ? `, ${nome}` : ""}`;
   $("armario").replaceChildren(...Object.entries(ETAPAS).map(([etapa, [plural]]) => {
@@ -140,7 +142,7 @@ function mostrarInicio() {
     gaveta.ariaPressed = etapa === aba;
     nome.prepend(parte("i", ""));
     gaveta.append(nome, parte("b", "", itens.length));
-    gaveta.onclick = () => { aba = etapa; mostrarLista(); $("armario").querySelector(`[data-situacao=${etapa}]`).focus({ preventScroll: true }); };
+    gaveta.onclick = () => { const outra = etapa !== aba; aba = etapa; mostrarLista(); $("vazio").classList.toggle("abrindo", outra); $("armario").querySelector(`[data-situacao=${etapa}]`).focus({ preventScroll: true }); };
     return gaveta;
   }));
   const itens = daEtapa(aba);
@@ -151,12 +153,17 @@ function mostrarInicio() {
     ficha.append(parte("strong", "", ideia ? item.texto : titulo(item)));
     const resto = ideia ? "" : item.texto.trim().split("\n").slice(1).join(" ").trim();
     if (resto) ficha.append(parte("span", "", resto));
-    const tarde = !ideia && atrasado(item), pe = parte("small", tarde ? "atrasado" : "", ideia ? "Escrever sobre isso" : aba === "rascunho" ? "Continuar escrevendo" : tarde ? "Hora de publicar" : quando(item.publicado_em ?? item.agendado_para));
+    const tarde = !ideia && atrasado(item), pe = parte("small", tarde ? "atrasado" : "", ideia ? "Escrever sobre isso" : aba === "rascunho" ? `Alterado ${quando(item.alterado_em)}` : tarde ? "Hora de publicar" : quando(item.publicado_em ?? item.agendado_para));
     ficha.append(pe);
     linha.append(ficha);
     return linha;
   }));
-  if (!itens.length) $("fichas").append(parte("li", "nada", NADA[aba]));
+  if (!itens.length) {
+    const nada = parte("li", "nada");
+    nada.innerHTML = icone('<path d="M3 11V5h18v6M3 11l-1 9h20l-1-9zM9.500 15.500h5"/>');
+    nada.append(NADA[aba]);
+    $("fichas").append(nada);
+  }
   mostrarLembreteDaCopia();
 }
 
@@ -309,6 +316,15 @@ async function criarEm(data) {
   await entrar(await pedir("PATCH", `/posts/${post.id}`, { agendado_para: hora }));
 }
 
+function mostrarSemResultados(vazia) {
+  const caixa = $("sem-resultados"), rascunho = daEtapa("rascunho")[0], [nome, texto] = caixa.querySelectorAll("strong, p"), acao = caixa.querySelector("button");
+  caixa.hidden = !vazia;
+  nome.textContent = "Descubra o que funciona melhor";
+  texto.textContent = "Depois de publicar, anote as visualizações, reações e comentários. O Gaveta compara os seus posts.";
+  acao.textContent = rascunho ? "Continuar um rascunho" : "Escrever um post";
+  acao.onclick = rascunho ? tentar(() => abrir(rascunho.id)) : novoPost;
+}
+
 const numero = n => (n ?? 0).toLocaleString("pt-BR");
 
 function mostrarResultados() {
@@ -322,6 +338,7 @@ function mostrarResultados() {
     : medidos.length ? "Anote os números de mais um post para comparar."
       : publicados.length ? "Abra um post publicado e anote os números que o LinkedIn mostra."
         : "Quando você publicar um post, anote aqui como ele foi.";
+  mostrarSemResultados(!medidos.length && !faltam.length);
   $("caixa-tabela").hidden = $("placar").hidden = !medidos.length;
   const vistas = medidos.reduce((soma, p) => soma + p.visualizacoes, 0), reagiram = medidos.reduce((soma, p) => soma + p.reacoes + p.total_comentarios, 0);
   $("placar").replaceChildren(...[
