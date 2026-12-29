@@ -146,6 +146,8 @@ main > section { max-width: 1120px; margin: 0 auto; }
 #modelos strong { font-weight: 600; }
 #modelos span { color: var(--suave); font-size: .86rem; line-height: 1.45; }
 #onde { margin-top: 24px; }
+#lembrete-copia { margin-bottom: 20px; padding: 10px 16px; border: 1px solid #ecd6a8; border-radius: 6px; background: #fbf1de; color: #7a4f0e; }
+#lembrete-copia a { color: inherit; font-weight: 600; }
 
 /* Post */
 #editor { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(300px, 1fr); gap: 16px 20px; align-items: start; }
@@ -194,6 +196,11 @@ article > * { margin-left: 16px; margin-right: 16px; }
 #reagir { display: flex; justify-content: space-between; margin-top: 4px; padding: 11px 4px; border-top: 1px solid var(--linha); color: var(--suave); font-size: .82rem; font-weight: 600; }
 #reagir span { display: flex; align-items: center; gap: 5px; }
 #reagir .ic { width: 17px; height: 17px; }
+.previa article { container-type: inline-size; }
+@container (max-width: 312px) {
+  #reagir { font-size: .76rem; }
+  #reagir .ic { display: none; }
+}
 #previa-texto { margin-top: 12px; padding-bottom: 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
 #previa-texto.cortado { display: -webkit-box; margin-bottom: 14px; padding-bottom: 0; overflow: hidden; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 #previa-texto.sem-texto { color: var(--suave); }
@@ -304,6 +311,8 @@ body.perdido { display: grid; grid-template-columns: minmax(0, 1fr); place-items
 #ajudante > p { padding: 7px 16px 11px; color: var(--suave); font-size: .82rem; }
 #ajudante > p button { padding: 0; font-size: inherit; }
 
+/* Com letra menor que 16px, o iPhone aproxima a tela ao tocar no campo. */
+@media (pointer: coarse), (max-width: 760px) { input, textarea, select { font-size: 16px !important; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 @media (max-width: 1180px) {
   main { padding: 28px 28px 88px; }

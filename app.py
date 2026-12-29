@@ -15,6 +15,7 @@ import threading
 import uuid
 import webbrowser
 import zipfile
+import zlib
 from datetime import date
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -51,6 +52,15 @@ LIMITE_JSON = 100_000
 LIMITE_MIDIA = 200 * 1024 * 1024
 LIMITE_TEXTOS = 100 * 1024 * 1024
 LIMITE_COPIA = 4 * 1024**3 - 1
+
+
+def _crc32(arquivo: Path) -> int:
+    """A mesma soma de verificação que o ZIP guarda de cada arquivo."""
+    soma = 0
+    with arquivo.open("rb") as entrada:
+        while parte := entrada.read(1 << 20):
+            soma = zlib.crc32(parte, soma)
+    return soma
 
 
 class Erro(Exception):
@@ -258,15 +268,34 @@ class Pedido(BaseHTTPRequestHandler):
                         raise ValueError("a cópia é grande demais")
                     copia = json.loads(zip_.read("gaveta.json"))
 
-                    def guardar(post: dict[str, Any]) -> str | None:
+                    nomes = set(zip_.namelist())
+
+                    def achar(post: dict[str, Any]) -> zipfile.ZipInfo | None:
                         origem = f"midias/{post.get('midia_arquivo')}"
                         tipo = post.get("midia_tipo")
-                        if tipo not in MIDIAS or origem not in zip_.namelist():
+                        if not isinstance(tipo, str) or tipo not in MIDIAS:
                             return None
-                        if zip_.getinfo(origem).file_size > LIMITE_MIDIA:
+                        return zip_.getinfo(origem) if origem in nomes else None
+
+                    def ja_tem(post: dict[str, Any], daqui: str | None) -> bool:
+                        origem = achar(post)
+                        if origem is None:
+                            return True  # A cópia não tem mídia para trazer.
+                        arquivo = self.server.midias / (daqui or "")
+                        return (
+                            arquivo.is_file()
+                            and arquivo.stat().st_size == origem.file_size
+                            and _crc32(arquivo) == origem.CRC
+                        )
+
+                    def guardar(post: dict[str, Any]) -> str | None:
+                        origem = achar(post)
+                        if origem is None:
+                            return None
+                        if origem.file_size > LIMITE_MIDIA:
                             raise ValueError("a cópia tem um arquivo grande demais")
                         # O nome do arquivo é sempre novo, nunca o que veio no ZIP.
-                        destino = self.server.midias / f"{uuid.uuid4().hex}{MIDIAS[tipo]}"
+                        destino = self.server.midias / f"{uuid.uuid4().hex}{MIDIAS[post['midia_tipo']]}"
                         criados.append(destino)
                         with zip_.open(origem) as entrada, destino.open("wb") as saida:
                             shutil.copyfileobj(entrada, saida)
@@ -274,7 +303,7 @@ class Pedido(BaseHTTPRequestHandler):
 
                     if not isinstance(copia, dict):
                         raise ValueError("a cópia está incompleta")
-                    novos = self.server.banco.restaurar(copia, guardar)
+                    novos = self.server.banco.restaurar(copia, guardar, ja_tem)
             except BaseException as erro:
                 for arquivo in criados:
                     arquivo.unlink(missing_ok=True)

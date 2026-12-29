@@ -97,7 +97,8 @@ Requer Python 3.10 ou mais recente. A página abre em http://127.0.0.1:8765.
 
 Na pasta `dados/`, que não vai para o Git. O botão "Baixar cópia de
 tudo" gera um ZIP com os posts e as mídias, e "Restaurar uma cópia" adiciona o
-que estiver faltando, sem repetir nem apagar nada.
+que estiver faltando, sem repetir nem apagar nada. O nome e o título da prévia só voltam
+se os daqui estiverem vazios.
 
 A cópia vale nas duas versões: dá para levar os posts do site para o computador
 e do computador para o site.
@@ -115,7 +116,7 @@ e do computador para o site.
 | [pagina/estudio.js](pagina/estudio.js) | Tela do editor de vídeo |
 | [pagina/voz/](pagina/voz) | Legenda automática |
 | [vercel.json](vercel.json) | Publicação da versão online |
-| [testes/](testes) | Testes do banco e da API |
+| [testes/](testes) | Testes do banco, da API e da cópia online |
 
 O servidor só aceita conexões deste computador e recusa pedidos de outros sites.
 
@@ -123,4 +124,7 @@ O servidor só aceita conexões deste computador e recusa pedidos de outros site
 
 ```bash
 python -m unittest discover -s testes -t .
+node --test testes/online.test.mjs
 ```
+
+O segundo testa a cópia da versão online e precisa do Node 22 ou mais recente.

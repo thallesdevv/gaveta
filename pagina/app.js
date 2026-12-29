@@ -157,6 +157,7 @@ function mostrarInicio() {
     return linha;
   }));
   if (!itens.length) $("fichas").append(parte("li", "nada", NADA[aba]));
+  mostrarLembreteDaCopia();
 }
 
 const NADA = {
@@ -530,9 +531,16 @@ $("form-ideia").onsubmit = evento => {
     mostrarLista();
   })();
 };
+const NUMERO_INVALIDO = "Esse número não foi salvo. Use um número inteiro, de 0 a 1 bilhão.";
 for (const campo of RESULTADOS) {
   $(campo).oninput = () => {
-    if ($(campo).checkValidity()) anotar(campo, $(campo).value === "" ? null : Number($(campo).value));
+    if ($(campo).checkValidity()) {
+      if ($("aviso").textContent === NUMERO_INVALIDO) avisar("");
+      anotar(campo, $(campo).value === "" ? null : Number($(campo).value));
+    } else {
+      $("salvo").textContent = "Não salvo";
+      avisar(NUMERO_INVALIDO);
+    }
   };
 }
 $("abrir-videos").onclick = tentar(() => irPara("videos"));
@@ -578,6 +586,24 @@ $("excluir").onclick = tentar(async () => {
 });
 $("excluir").onblur = () => mostrarSituacao(posts.find(p => p.id === atual) ?? {});
 
+// O tipo vem só do nome do arquivo, então o conteúdo também é conferido. No vídeo,
+// basta o formato: o LinkedIn aceita alguns que este navegador não toca.
+async function conferirMidia(arquivo) {
+  if (arquivo.type === "video/mp4") {
+    if (await arquivo.slice(4, 8).text() === "ftyp") return;
+    throw new Error("Este arquivo não é um vídeo MP4 ou está estragado.");
+  }
+  const imagem = new Image();
+  imagem.src = URL.createObjectURL(arquivo);
+  try {
+    await imagem.decode();
+  } catch {
+    throw new Error("Não deu para abrir esta imagem. Ela pode estar estragada.");
+  } finally {
+    URL.revokeObjectURL(imagem.src);
+  }
+}
+
 $("por-midia").onclick = () => $("arquivo").click();
 $("arquivo").onchange = tentar(async () => {
   const arquivo = $("arquivo").files[0], id = atual;
@@ -585,6 +611,8 @@ $("arquivo").onchange = tentar(async () => {
   if (!arquivo) return;
   if (!$("arquivo").accept.split(",").includes(arquivo.type)) throw new Error("Use uma imagem (PNG, JPG, GIF, WebP) ou um vídeo MP4.");
   if (arquivo.size > LIMITE_MIDIA) throw new Error("O arquivo passa de 200 MB.");
+  await conferirMidia(arquivo);
+  if (id !== atual) return; // A pessoa abriu outro post enquanto isso.
   await salvar();
   $("midia-nome").textContent = "Enviando…";
   try {
@@ -608,12 +636,14 @@ $("arquivo-copia").onchange = tentar(async () => {
   await salvar();
   avisar("Restaurando…", true);
   const novos = await pedir("POST", "/copia", arquivo, { "Content-Type": "application/zip" });
-  [posts, ideias] = await Promise.all([pedir("GET", "/posts"), pedir("GET", "/ideias")]);
+  [posts, ideias, perfil] = await Promise.all([pedir("GET", "/posts"), pedir("GET", "/ideias"), pedir("GET", "/perfil")]);
+  mostrarPerfil();
   await abrir(null);
   lembrar();
   const partes = [[novos.posts, "post", "posts"], [novos.ideias, "ideia", "ideias"]]
     .filter(([n]) => n).map(([n, um, varios]) => `${n} ${n === 1 ? um : varios}`);
-  avisar(partes.length ? `Cópia restaurada: ${partes.join(" e ")}.` : "Tudo o que está nesta cópia já estava aqui.", true);
+  if (novos.perfil) partes.push("seu perfil");
+  avisar(partes.length ? `Cópia restaurada: ${partes.join(", ").replace(/, ([^,]*)$/, " e $1")}.` : "Tudo o que está nesta cópia já estava aqui.", true);
 });
 
 /* Vídeo */
@@ -621,6 +651,7 @@ $("arquivo-copia").onchange = tentar(async () => {
 // O editor é grande, então só carrega quando alguém usa.
 let carregado;
 function estudio() {
+  protegerDados(); // Os vídeos em edição ficam no navegador nas duas versões.
   carregado ??= import("/estudio.js").then(modulo => {
     modulo.preparar({
       avisar,
@@ -697,7 +728,7 @@ async function copiar(texto, mensagem) {
 }
 
 $("copiar-abrir").onclick = async () => {
-  if (await copiar($("texto").value.trim(), "Texto copiado. No LinkedIn, cole com Ctrl+V.")) open(LINKEDIN, "_blank", "noopener");
+  if (await copiar($("texto").value.trim(), `Texto copiado. No LinkedIn, ${matchMedia("(pointer: coarse)").matches ? "toque e segure para colar" : "cole com Ctrl+V"}.`)) open(LINKEDIN, "_blank", "noopener");
 };
 $("copiar-comentario").onclick = () => copiar($("comentario").value.trim(), "Comentário copiado.");
 $("fechar-passos").onclick = () => $("passos").close();
@@ -720,6 +751,22 @@ $("form-perfil").onsubmit = tentar(async () => {
   mostrarLista();
 });
 
+/* Dados no navegador */
+
+// Sem este pedido, o navegador pode apagar tudo quando falta espaço no aparelho.
+let protegido;
+function protegerDados() {
+  protegido ??= navigator.storage?.persist?.().catch(() => false);
+}
+
+// Na versão online, a cópia é a única garantia, então vale lembrar dela.
+const DIAS_DA_COPIA = 14;
+function mostrarLembreteDaCopia() {
+  const ultima = Number(localStorage.getItem("ultima-copia")), dias = Math.floor((Date.now() - ultima) / 86400000);
+  $("lembrete-copia").hidden = !ONLINE || posts.length < 3 || (ultima > 0 && dias < DIAS_DA_COPIA);
+  $("lembrete-copia").firstChild.textContent = ultima ? `Sua última cópia tem ${dias} dias. ` : "Você ainda não baixou uma cópia dos seus posts. ";
+}
+
 /* Versão online */
 
 // O banco do navegador não termina de gravar se a página fecha. O que falta
@@ -737,7 +784,11 @@ async function recuperarPressa() {
 // Sem o servidor em Python, o online.js responde no lugar dele.
 async function prepararOnline() {
   const { atender } = await import("/online.js");
-  enviar = (caminho, opcoes) => atender(new Request(caminho, opcoes), caminho.slice(4));
+  enviar = async (caminho, opcoes) => {
+    const resposta = await atender(new Request(caminho, opcoes), caminho.slice(4));
+    if (resposta.ok && (opcoes?.method ?? "GET") !== "GET") protegerDados();
+    return resposta;
+  };
   await recuperarPressa();
   $("onde").textContent = "Os posts ficam só neste navegador. Limpar os dados dele apaga tudo, então baixe uma cópia de vez em quando.";
   // Os links de download também são atendidos aqui.
@@ -752,6 +803,10 @@ async function prepararOnline() {
       baixar.href = URL.createObjectURL(await resposta.blob());
       baixar.download = link.download || `gaveta-${local(new Date()).slice(0, 10)}.zip`;
       baixar.click();
+      if (link.getAttribute("href") === "/api/copia") {
+        localStorage.setItem("ultima-copia", Date.now());
+        mostrarLembreteDaCopia();
+      }
       setTimeout(() => URL.revokeObjectURL(baixar.href), 60000);
     })();
   });

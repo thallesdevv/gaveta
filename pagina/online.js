@@ -220,29 +220,30 @@ async function enviarCopia() {
 /* Restauração */
 
 async function abrirZip(zip) {
-  const ler = async (inicio, tamanho) => new DataView(await zip.slice(inicio, inicio + tamanho).arrayBuffer());
+  const trecho = async (inicio, tamanho) => new DataView(await zip.slice(inicio, inicio + tamanho).arrayBuffer());
   // O índice fica no fim, antes de um comentário de até 65 mil letras.
-  const inicio = Math.max(0, zip.size - 65557), final = await ler(inicio, 65557);
+  const inicio = Math.max(0, zip.size - 65557), final = await trecho(inicio, 65557);
   let fim = final.byteLength - 22;
   while (fim >= 0 && final.getUint32(fim, true) !== 0x06054b50) fim--;
   if (fim < 0) throw new Falha("este arquivo não é uma cópia do Gaveta");
-  const indice = await ler(final.getUint32(fim + 16, true), final.getUint32(fim + 12, true)), arquivos = new Map();
+  const indice = await trecho(final.getUint32(fim + 16, true), final.getUint32(fim + 12, true)), arquivos = new Map();
   for (let i = 0, n = final.getUint16(fim + 10, true); n > 0; n--) {
     const [nome, extra, comentario] = [28, 30, 32].map(k => indice.getUint16(i + k, true));
     arquivos.set(new TextDecoder().decode(new Uint8Array(indice.buffer, i + 46, nome)), {
-      metodo: indice.getUint16(i + 10, true), tamanho: indice.getUint32(i + 20, true), lugar: indice.getUint32(i + 42, true),
+      metodo: indice.getUint16(i + 10, true), crc: indice.getUint32(i + 16, true), tamanho: indice.getUint32(i + 20, true), lugar: indice.getUint32(i + 42, true),
     });
     i += 46 + nome + extra + comentario;
   }
-  return async (nome, tipo) => {
+  const ler = async (nome, tipo) => {
     const arquivo = arquivos.get(nome);
     if (!arquivo) return null;
-    const cabeca = await ler(arquivo.lugar, 30), comeco = arquivo.lugar + 30 + cabeca.getUint16(26, true) + cabeca.getUint16(28, true);
+    const cabeca = await trecho(arquivo.lugar, 30), comeco = arquivo.lugar + 30 + cabeca.getUint16(26, true) + cabeca.getUint16(28, true);
     const conteudo = zip.slice(comeco, comeco + arquivo.tamanho, tipo);
     if (arquivo.metodo === 0) return conteudo;
     // Cópias abertas e compactadas de novo por outro programa.
     return new Response(conteudo.stream().pipeThrough(new DecompressionStream("deflate-raw")), { headers: { "Content-Type": tipo } }).blob();
   };
+  return { ler, crc: nome => arquivos.get(nome)?.crc };
 }
 
 const horario = valor => {
@@ -252,14 +253,25 @@ const horario = valor => {
 };
 
 async function restaurarCopia(zip) {
-  let ler, copia;
+  let ler, crc, copia;
   try {
-    ler = await abrirZip(zip);
+    ({ ler, crc } = await abrirZip(zip));
     copia = JSON.parse(await (await ler("gaveta.json", "application/json")).text());
   } catch {
     throw new Falha("este arquivo não é uma cópia do Gaveta");
   }
   if (!Array.isArray(copia?.posts) || !Array.isArray(copia.ideias)) throw new Falha("a cópia está incompleta");
+  const chave = post => JSON.stringify([post.texto, post.comentario, post.agendado_para, post.publicado_em]);
+  const daqui = await gravar(async lojas => promessa(lojas("posts").getAll()));
+  // Quais arquivos daqui têm o mesmo conteúdo que a mídia da cópia.
+  const mesmaMidia = async (post, midia, soma) => {
+    const iguais = new Set();
+    for (const { midia_arquivo } of daqui.filter(p => p.midia_arquivo && chave(p) === chave(post))) {
+      const blob = await gravar(async lojas => promessa(lojas("midias").get(midia_arquivo)));
+      if (blob?.size === midia.size && crc32(new Uint8Array(await blob.arrayBuffer())) === soma) iguais.add(midia_arquivo);
+    }
+    return iguais;
+  };
   // Tudo é conferido e lido antes de gravar.
   const posts = await Promise.all(copia.posts.map(async post => {
     const midia = post.midia_tipo in MIDIAS ? await ler(`midias/${post.midia_arquivo}`, post.midia_tipo) : null;
@@ -269,15 +281,16 @@ async function restaurarCopia(zip) {
       midia_arquivo: midia && crypto.randomUUID() + MIDIAS[post.midia_tipo], midia_nome: midia && String(post.midia_nome ?? "arquivo"), midia_tipo: midia && post.midia_tipo,
     };
     for (const campo of RESULTADOS) novo[campo] = Number.isInteger(post[campo]) && post[campo] >= 0 ? post[campo] : null;
-    return [novo, midia];
+    return [novo, midia, midia && await mesmaMidia(novo, midia, crc(`midias/${post.midia_arquivo}`))];
   }));
   const ideias = copia.ideias.map(ideia => texto(ideia?.texto, 280));
-  const chave = post => JSON.stringify([post.texto, post.comentario, post.agendado_para, post.publicado_em]);
+  const perfil = { nome: texto(copia.perfil?.nome ?? "", 100), descricao: texto(copia.perfil?.descricao ?? "", 220) };
   return gravar(async lojas => {
-    const novos = { posts: 0, ideias: 0 };
-    const jaTem = new Set((await promessa(lojas("posts").getAll())).map(chave));
-    for (const [post, midia] of posts) {
-      if (jaTem.has(chave(post))) continue;
+    const novos = { posts: 0, ideias: 0, perfil: 0 };
+    const antes = await promessa(lojas("posts").getAll());
+    for (const [post, midia, iguais] of posts) {
+      // Com o mesmo texto e outra mídia, é outro post. Sem mídia na cópia, não falta nada.
+      if (antes.some(p => chave(p) === chave(post) && (!midia || iguais.has(p.midia_arquivo)))) continue;
       if (midia) lojas("midias").put(midia, post.midia_arquivo);
       await promessa(lojas("posts").add(post));
       novos.posts++;
@@ -287,6 +300,12 @@ async function restaurarCopia(zip) {
       if (guardadas.has(ideia)) continue;
       await promessa(lojas("ideias").add({ texto: ideia }));
       novos.ideias++;
+    }
+    // Um perfil já preenchido aqui continua como está.
+    const meu = await promessa(lojas("perfil").get("eu"));
+    if ((perfil.nome || perfil.descricao) && !meu?.nome && !meu?.descricao) {
+      await promessa(lojas("perfil").put(perfil, "eu"));
+      novos.perfil = 1;
     }
     return novos;
   });

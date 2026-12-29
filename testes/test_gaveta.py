@@ -167,12 +167,12 @@ class TestServidor(unittest.TestCase):
         antes = self.pedir("GET", "/api/posts")[1][0]
 
         # Com tudo no lugar, restaurar não repete nada.
-        nada = {"posts": 0, "ideias": 0}
+        nada = {"posts": 0, "ideias": 0, "perfil": 0}
         self.assertEqual(self.pedir("POST", "/api/copia", copia), (200, nada))
 
         self.pedir("DELETE", f"/api/posts/{id_}")
         self.pedir("POST", "/api/posts", {"texto": "Mais novo"})
-        novos = {"posts": 1, "ideias": 0}
+        novos = {**nada, "posts": 1}
         self.assertEqual(self.pedir("POST", "/api/copia", copia), (200, novos))
         posts = self.pedir("GET", "/api/posts")[1]
         self.assertEqual(len(posts), 2)
@@ -181,6 +181,53 @@ class TestServidor(unittest.TestCase):
             self.assertEqual(depois[campo], antes[campo], campo)
         foto = self.pedir("GET", f"/api/posts/{depois['id']}/midia")[1]
         self.assertEqual(foto, b"foto")
+
+    def test_copia_devolve_a_midia_que_falta(self):
+        nada = {"posts": 0, "ideias": 0, "perfil": 0}
+        id_ = self.pedir("POST", "/api/posts", {})[1]["id"]
+        midia = f"/api/posts/{id_}/midia"
+        self.pedir("PUT", midia, b"um", Content_Type="video/mp4")
+        copia = self.pedir("GET", "/api/copia")[1]
+
+        # Um rascunho em branco não é o mesmo que um post só com vídeo.
+        self.pedir("DELETE", midia)
+        um = {**nada, "posts": 1}
+        self.assertEqual(self.pedir("POST", "/api/copia", copia), (200, um))
+        novo = self.pedir("GET", "/api/posts")[1][0]["id"]
+        self.assertEqual(self.pedir("GET", f"/api/posts/{novo}/midia"), (200, b"um"))
+        self.assertEqual(self.pedir("POST", "/api/copia", copia), (200, nada))
+
+        # O mesmo tamanho com outro conteúdo também não é a mesma mídia.
+        self.pedir("PUT", f"/api/posts/{novo}/midia", b"ab", Content_Type="video/mp4")
+        self.assertEqual(self.pedir("POST", "/api/copia", copia), (200, um))
+
+    def test_copia_sem_midia_nao_repete_o_post(self):
+        id_ = self.pedir("POST", "/api/posts", {"texto": "Oi"})[1]["id"]
+        copia = self.pedir("GET", "/api/copia")[1]
+        self.pedir("PUT", f"/api/posts/{id_}/midia", b"um", Content_Type="image/png")
+        self.assertEqual(self.pedir("POST", "/api/copia", copia)[1]["posts"], 0)
+
+    def test_copia_devolve_o_perfil_so_se_estiver_vazio(self):
+        ana, bia = {"nome": "Ana", "descricao": "Dev"}, {"nome": "Bia", "descricao": ""}
+        self.pedir("PATCH", "/api/perfil", ana)
+        copia = self.pedir("GET", "/api/copia")[1]
+        self.pedir("PATCH", "/api/perfil", bia)
+        self.assertEqual(self.pedir("POST", "/api/copia", copia)[1]["perfil"], 0)
+        self.assertEqual(self.pedir("GET", "/api/perfil")[1], bia)
+        self.pedir("PATCH", "/api/perfil", {"nome": "", "descricao": ""})
+        self.assertEqual(self.pedir("POST", "/api/copia", copia)[1]["perfil"], 1)
+        self.assertEqual(self.pedir("GET", "/api/perfil")[1], ana)
+
+    def test_salvar_funciona_durante_a_restauracao(self):
+        banco = self.servidor.banco
+        post = {"comentario": "", "midia_tipo": "image/png"}
+        copia = {"posts": [{**post, "texto": t} for t in ("a", "b")], "ideias": []}
+
+        def guardar(_):
+            banco.criar("durante")  # Falharia se o banco estivesse travado.
+
+        self.assertEqual(banco.restaurar(copia, guardar, lambda *_: False)["posts"], 2)
+        self.assertEqual(len(banco.listar()), 4)
 
     def test_recusa_copia_estragada(self):
         def pacote(texto, nome="gaveta.json"):

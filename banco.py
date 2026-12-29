@@ -215,16 +215,25 @@ class Banco:
         self,
         copia: dict[str, Any],
         guardar_midia: Callable[[dict[str, Any]], str | None],
+        ja_tem_midia: Callable[[dict[str, Any], str | None], bool],
     ) -> dict[str, int]:
-        """Adiciona o que falta de uma cópia, sem mudar nem repetir o que já existe."""
+        """Adiciona o que falta de uma cópia, sem mudar nem repetir o que já existe.
+
+        ``ja_tem_midia`` diz se a mídia do post da cópia é a mesma do arquivo daqui.
+        """
         posts, ideias = copia.get("posts"), copia.get("ideias")
         if not isinstance(posts, list) or not isinstance(ideias, list):
             raise ValueError("a cópia está incompleta")
         chave = ("texto", "comentario", "agendado_para", "publicado_em")
-        novos = {"posts": 0, "ideias": 0}
+        novos = {"posts": 0, "ideias": 0, "perfil": 0}
         with closing(self._abrir()) as conexao, conexao:
             linhas = conexao.execute("SELECT * FROM posts").fetchall()
-            existentes = {tuple(linha[c] for c in chave) for linha in linhas}
+            existentes: dict[tuple[Any, ...], list[str | None]] = {}
+            for linha in linhas:
+                iguais = existentes.setdefault(tuple(linha[c] for c in chave), [])
+                iguais.append(linha["midia_arquivo"])
+            # As mídias são copiadas antes da primeira gravação, que trava o banco.
+            faltam: list[dict[str, Any]] = []
             for post in posts:
                 if not isinstance(post, dict):
                     raise ValueError("a cópia tem um post inválido")
@@ -239,12 +248,15 @@ class Banco:
                     or _agora(),
                     **{c: _numero(post.get(c), c) for c in RESULTADOS},
                 }
-                if tuple(colunas[c] for c in chave) in existentes:
+                iguais = existentes.get(tuple(colunas[c] for c in chave), [])
+                if any(ja_tem_midia(post, arquivo) for arquivo in iguais):
                     continue
                 if arquivo := guardar_midia(post):
                     colunas["midia_arquivo"] = arquivo
                     colunas["midia_tipo"] = post["midia_tipo"]
                     colunas["midia_nome"] = str(post.get("midia_nome") or "arquivo")[:200]
+                faltam.append(colunas)
+            for colunas in faltam:
                 nomes = ", ".join(colunas)
                 marcas = ", ".join("?" * len(colunas))
                 conexao.execute(
@@ -259,6 +271,16 @@ class Banco:
                 if texto not in guardadas:
                     conexao.execute("INSERT INTO ideias (texto) VALUES (?)", (texto,))
                     novos["ideias"] += 1
+            if isinstance(perfil := copia.get("perfil"), dict):
+                nome = _texto(perfil.get("nome", ""), "o nome", 100)
+                descricao = _texto(perfil.get("descricao", ""), "a descrição", 220)
+                if nome or descricao:
+                    # Um perfil já preenchido aqui continua como está.
+                    novos["perfil"] = conexao.execute(
+                        "UPDATE perfil SET nome = ?, descricao = ?"
+                        " WHERE nome = '' AND descricao = ''",
+                        (nome, descricao),
+                    ).rowcount
         return novos
 
     def perfil(self) -> dict[str, str]:
