@@ -132,6 +132,8 @@ const daEtapa = etapa => etapa === "ideia" ? ideias : posts.filter(p => p.situac
 const parte = (nome, classe, texto = "") => Object.assign(document.createElement(nome), { className: classe, textContent: texto });
 
 // A tela inicial: quantos posts há em cada etapa e os posts da etapa escolhida.
+let gavetaInteira = null;
+
 function mostrarInicio() {
   $("vazio").classList.remove("abrindo");
   const hora = new Date().getHours(), nome = perfil.nome?.trim().split(" ")[0];
@@ -145,9 +147,11 @@ function mostrarInicio() {
     gaveta.onclick = () => { const outra = etapa !== aba; aba = etapa; mostrarLista(); $("vazio").classList.toggle("abrindo", outra); $("armario").querySelector(`[data-situacao=${etapa}]`).focus({ preventScroll: true }); };
     return gaveta;
   }));
+  mostrarProximo();
   const itens = daEtapa(aba);
+  $("posts-da-etapa").dataset.situacao = aba;
   $("nome-gaveta").textContent = ETAPAS[aba][0];
-  $("fichas").replaceChildren(...itens.slice(0, 6).map(item => {
+  $("fichas").replaceChildren(...itens.slice(0, gavetaInteira === aba ? itens.length : 6).map(item => {
     const linha = parte("li", ""), ideia = aba === "ideia", ficha = botao("", ideia ? () => escreverIdeia(item) : () => abrir(item.id), "ficha");
     ficha.dataset.situacao = aba;
     ficha.append(parte("strong", "", ideia ? item.texto : titulo(item)));
@@ -156,8 +160,21 @@ function mostrarInicio() {
     const tarde = !ideia && atrasado(item), pe = parte("small", tarde ? "atrasado" : "", ideia ? "Escrever sobre isso" : aba === "rascunho" ? `Alterado ${quando(item.alterado_em)}` : tarde ? "Hora de publicar" : quando(item.publicado_em ?? item.agendado_para));
     ficha.append(pe);
     linha.append(ficha);
+    if (ideia) {
+      linha.className = "com-apagar";
+      linha.append(botaoApagar(item, "apagar"));
+    }
     return linha;
   }));
+  if (itens.length > 6 && gavetaInteira !== aba) {
+    const resto = parte("li", "");
+    resto.append(botao(`Ver todos os ${itens.length}`, () => {
+      gavetaInteira = aba;
+      mostrarInicio();
+      $("fichas").children[6].querySelector("button").focus();
+    }, "ver-todos"));
+    $("fichas").append(resto);
+  }
   if (!itens.length) {
     const nada = parte("li", "nada");
     nada.innerHTML = icone('<path d="M3 11V5h18v6M3 11l-1 9h20l-1-9zM9.500 15.500h5"/>');
@@ -165,6 +182,15 @@ function mostrarInicio() {
     $("fichas").append(nada);
   }
   mostrarLembreteDaCopia();
+}
+
+function mostrarProximo() {
+  const proximo = daEtapa("agendado").find(p => !atrasado(p)), [, nome, data] = $("proximo").children;
+  $("proximo").hidden = !proximo;
+  if (!proximo) return;
+  nome.textContent = titulo(proximo);
+  data.textContent = quando(proximo.agendado_para);
+  $("proximo").onclick = tentar(() => abrir(proximo.id));
 }
 
 const NADA = {
@@ -220,18 +246,22 @@ function botao(texto, acao, classe = "") {
   return novo;
 }
 
+function botaoApagar(ideia, classe) {
+  const apagar = botao("×", async () => {
+    await pedir("DELETE", `/ideias/${ideia.id}`);
+    ideias = ideias.filter(i => i.id !== ideia.id);
+    mostrarLista();
+  }, classe);
+  apagar.ariaLabel = apagar.title = "Apagar ideia";
+  return apagar;
+}
+
 function mostrarIdeias() {
   $("lista").replaceChildren(...ideias.map(ideia => {
     const item = document.createElement("li"), texto = document.createElement("span");
     item.className = "ideia";
     texto.textContent = ideia.texto;
-    const apagar = botao("×", async () => {
-      await pedir("DELETE", `/ideias/${ideia.id}`);
-      ideias = ideias.filter(i => i.id !== ideia.id);
-      mostrarLista();
-    });
-    apagar.ariaLabel = apagar.title = "Apagar ideia";
-    item.append(texto, botao("Escrever", () => escreverIdeia(ideia)), apagar);
+    item.append(texto, botao("Escrever", () => escreverIdeia(ideia)), botaoApagar(ideia));
     return item;
   }));
   if (!ideias.length) dizerQueNaoHa();
@@ -533,7 +563,7 @@ const novoPost = tentar(async () => {
   $("texto").focus();
 });
 $("novo").onclick = novoPost;
-$("video-agora").onclick = $("primeiro-video").onclick = tentar(async () => (await estudio()).criarProjeto());
+$("primeiro-video").onclick = tentar(async () => (await estudio()).criarProjeto());
 $("abrir-inicio").onclick = tentar(async () => { await abrir(null); lembrar(); });
 for (const botao of $("abas").children) botao.onclick = () => { aba = botao.dataset.situacao; mostrarLista(); };
 $("texto").oninput = () => { anotar("texto", $("texto").value); mostrarPrevia(); mostrarLista(); };

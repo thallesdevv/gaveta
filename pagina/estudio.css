@@ -1,9 +1,9 @@
 /* Lista de vídeos */
 #lista-videos { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 24px 20px; }
-#lista-videos .capa { position: relative; display: grid; place-items: center; width: 100%; height: 230px; padding: 0; overflow: hidden; border: 0; border-radius: 8px; background: #16202e; }
+#lista-videos .capa { position: relative; display: grid; place-items: center; width: 100%; height: 230px; padding: 0; overflow: hidden; border: 0; border-radius: 8px; background: #15302c; }
 #lista-videos .capa:hover { box-shadow: 0 0 0 3px var(--realce); }
 #lista-videos img { width: 100%; height: 230px; object-fit: contain; }
-#lista-videos .capa span { position: absolute; right: 8px; bottom: 8px; padding: 1px 7px; border-radius: 6px; background: rgb(15 19 24 / .85); color: #fff; font-size: .85rem; font-variant-numeric: tabular-nums; }
+#lista-videos .capa span { position: absolute; right: 8px; bottom: 8px; padding: 1px 7px; border-radius: 6px; background: rgb(12 31 28 / .85); color: #fff; font-size: .85rem; font-variant-numeric: tabular-nums; }
 #lista-videos li > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; margin-top: 8px; font-size: .92rem; }
 #lista-videos strong { width: 100%; font-size: 1rem; font-weight: 600; overflow-wrap: anywhere; }
 /* Sem nenhum vídeo, basta o botão do meio. */
@@ -14,7 +14,7 @@
 .editando { overflow: hidden; }
 #estudio {
   color-scheme: dark;
-  --mesa: #0f1318; --painel: #191e25; --risco: #323a45; --claro: #a9b3c0; --realce: #7ea6ff;
+  --mesa: #0c1f1c; --painel: #142e2a; --risco: #2f4f49; --claro: #a8c2bb; --realce: #f0b541;
   position: fixed; inset: 0; z-index: 5; display: grid;
   gap: 8px; padding: 8px;
   grid: auto minmax(0, 1fr) auto auto / 204px minmax(0, 1fr) 312px;
@@ -24,10 +24,10 @@
 #estudio ::selection { background: var(--realce); color: var(--texto); }
 #estudio :focus-visible { outline-color: var(--realce); }
 #estudio button { border-color: var(--risco); background: none; color: #fff; }
-#estudio button:hover:not(:disabled) { border-color: var(--claro); background: #262d37; }
+#estudio button:hover:not(:disabled) { border-color: var(--claro); background: #20443e; }
 #estudio button:disabled { opacity: .4; cursor: default; }
-#estudio button.forte { border-color: var(--azul); background: var(--azul); }
-#estudio button.forte:hover:not(:disabled) { border-color: #2f66e0; background: #2f66e0; }
+#estudio button.forte { border-color: var(--latao); background: var(--latao); color: var(--tinta); }
+#estudio button.forte:hover:not(:disabled) { border-color: var(--latao-forte); background: var(--latao-forte); }
 #estudio button.discreto { border: 0; background: none; color: var(--claro); }
 #estudio .discreto.perigo:hover { color: #ffb4a8; }
 #estudio svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -55,9 +55,9 @@
 #guia-x { width: 1px; }
 #guia-y { height: 1px; }
 #estudio-aviso { position: absolute; top: 12px; left: 50%; z-index: 2; width: max-content; max-width: calc(100% - 32px); padding: 8px 14px; border-radius: 8px; background: #fcebea; color: var(--erro); transform: translateX(-50%); }
-#estudio-aviso.bom { background: var(--azul-claro); color: var(--texto); }
+#estudio-aviso.bom { background: var(--acao-clara); color: var(--texto); }
 #convite { position: absolute; max-width: 480px; max-height: 100%; overflow-y: auto; padding: 20px; text-align: center; }
-#convite h2 { font: 650 1.6rem/1.2 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -.02em; }
+#convite h2 { font: 600 1.8rem/1.2 var(--titulo); }
 #convite p { margin: 10px 0 20px; color: var(--claro); }
 #convite h3 { margin: 26px 0 10px; font-size: 1rem; font-weight: 600; }
 #convite div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
@@ -115,19 +115,19 @@
 .bloco.escolhido { z-index: 1; touch-action: none; }
 .bloco.escolhido::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--realce); border-radius: 6px; pointer-events: none; }
 .bloco canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-.bloco.texto { height: 26px; background: #34548f; color: #fff; line-height: 26px; }
+.bloco.texto { height: 26px; background: #6b4a80; color: #fff; line-height: 26px; }
 .bloco.texto span { padding: 0 12px; }
-.bloco.texto.legenda { background: #47515e; }
-.bloco.texto.marca { background: #7d5320; }
+.bloco.texto.legenda { background: #41607d; }
+.bloco.texto.marca { background: #7d5a14; }
 .bloco.fora { opacity: .4; }
-.bloco.trecho { height: 64px; background: #2a313b; box-shadow: inset 0 0 0 1px var(--risco); }
-.bloco.pedido { border: 1px dashed #7d8896; background: #222932; color: #fff; }
+.bloco.trecho { height: 64px; background: #1f403a; box-shadow: inset 0 0 0 1px var(--risco); }
+.bloco.pedido { border: 1px dashed #7f9c95; background: #193631; color: #fff; }
 .bloco.pedido em { position: absolute; left: 14px; bottom: 6px; font-style: normal; font-weight: 600; }
 #estudio .bloco.pedido span { background: none; }
-.bloco.trecho span { position: absolute; top: 5px; left: 11px; padding: 0 6px; border-radius: 5px; background: rgb(15 19 24 / .8); white-space: pre; font-variant-numeric: tabular-nums; }
-.bloco.musica, .bloco.fala { height: 32px; background: #245244; }
-.bloco.fala { background: #5b3f74; }
-.bloco.musica span, .bloco.fala span { position: relative; padding: 2px 8px; border-radius: 5px; background: rgb(15 19 24 / .7); line-height: 32px; }
+.bloco.trecho span { position: absolute; top: 5px; left: 11px; padding: 0 6px; border-radius: 5px; background: rgb(12 31 28 / .8); white-space: pre; font-variant-numeric: tabular-nums; }
+.bloco.musica, .bloco.fala { height: 32px; background: #23654d; }
+.bloco.fala { background: #8a4b52; }
+.bloco.musica span, .bloco.fala span { position: relative; padding: 2px 8px; border-radius: 5px; background: rgb(12 31 28 / .7); line-height: 32px; }
 .levando { z-index: 4; opacity: .8; cursor: grabbing; }
 .ponta { position: absolute; top: 0; bottom: 0; z-index: 2; width: 9px; cursor: ew-resize; touch-action: none; }
 .ponta.esquerda { left: 0; }
@@ -139,14 +139,14 @@
 #agulha { position: absolute; top: 0; bottom: -6px; left: 0; z-index: 4; width: 2px; margin-left: -1px; background: #fff; pointer-events: none; }
 #agulha::before { content: ""; position: absolute; top: 2px; left: -5px; width: 12px; height: 12px; border-radius: 3px 3px 6px 6px; background: #fff; }
 
-#gravando { position: absolute; inset: 0; z-index: 6; display: grid; place-content: center; justify-items: center; gap: 16px; background: rgb(15 19 24 / .94); text-align: center; }
+#gravando { position: absolute; inset: 0; z-index: 6; display: grid; place-content: center; justify-items: center; gap: 16px; background: rgb(12 31 28 / .94); text-align: center; }
 #gravando video { max-width: min(560px, 90vw); max-height: 50vh; border-radius: 8px; transform: scaleX(-1); }
 #gravando strong { font-size: 2.4rem; font-variant-numeric: tabular-nums; }
 #gravando p { max-width: 40ch; color: var(--claro); }
 
 /* Janelas do estúdio */
-progress { width: 100%; height: 12px; margin: 18px 0 8px; accent-color: var(--azul); }
-#gerado video { display: block; width: 100%; max-height: 46vh; margin: 14px 0 8px; border-radius: 10px; background: #16202e; }
+progress { width: 100%; height: 12px; margin: 18px 0 8px; accent-color: var(--acao); }
+#gerado video { display: block; width: 100%; max-height: 46vh; margin: 14px 0 8px; border-radius: 10px; background: #15302c; }
 #janela-gerar p, #janela-legendas p, #janela-pausas p { color: var(--suave); }
 #janela-narracao { width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; }
 #janela-narracao p { color: var(--suave); }
@@ -157,8 +157,8 @@ progress { width: 100%; height: 12px; margin: 18px 0 8px; accent-color: var(--az
 #janela-narracao .linha { display: flex; align-items: center; gap: 8px; }
 #janela-narracao textarea { min-height: 130px; }
 #janela-narracao :is(select, input[type=password], audio) { width: 100%; }
-#janela-narracao select { padding: 8px 10px; border: 1px solid #cbd2db; border-radius: 6px; background: #fff; font: inherit; color: inherit; }
-#janela-narracao a { color: var(--azul); }
+#janela-narracao select { padding: 8px 10px; border: 1px solid var(--borda); border-radius: 6px; background: #fff; font: inherit; color: inherit; }
+#janela-narracao a { color: var(--acao); }
 #narracao-conectar, #narracao-gerar { margin-top: 14px; }
 #narracao-pronta { display: grid; gap: 10px; justify-items: start; margin-top: 16px; }
 #narracao-aviso { margin-top: 12px; }
@@ -174,19 +174,19 @@ progress { width: 100%; height: 12px; margin: 18px 0 8px; accent-color: var(--az
 #janela-legendas h3 + textarea { min-height: 120px; margin-top: 8px; }
 #janela-capa { width: min(680px, calc(100vw - 32px)); }
 #capa-partes { display: grid; grid-template-columns: minmax(0, 250px) minmax(0, 1fr); gap: 24px; margin: 16px 0; }
-#capa-tela { width: 100%; max-height: 52vh; object-fit: contain; border-radius: 10px; background: #16202e; }
+#capa-tela { width: 100%; max-height: 52vh; object-fit: contain; border-radius: 10px; background: #15302c; }
 #capa-partes label { display: block; margin-bottom: 6px; }
-#capa-partes input:not([type=radio]) { width: 100%; margin-bottom: 18px; accent-color: var(--azul); }
+#capa-partes input:not([type=radio]) { width: 100%; margin-bottom: 18px; accent-color: var(--acao); }
 #capa-partes [type=range] { padding: 0; }
 #capa-partes fieldset { padding: 0; border: 0; }
 #capa-partes legend { margin-bottom: 6px; padding: 0; font-weight: 600; }
 #capa-partes fieldset label { display: flex; align-items: center; gap: 9px; font-weight: 400; }
-#capa-partes [type=radio] { width: 18px; height: 18px; margin: 0; accent-color: var(--azul); }
+#capa-partes [type=radio] { width: 18px; height: 18px; margin: 0; accent-color: var(--acao); }
 #janela-voz p, #janela-capa p { color: var(--suave); }
 #janela-pausas fieldset, #janela-voz fieldset { display: grid; gap: 8px; margin: 16px 0; padding: 0; border: 0; }
 #janela-pausas legend, #janela-voz legend { margin-bottom: 8px; padding: 0; font-weight: 600; }
 #janela-pausas label, #janela-voz label { display: flex; align-items: center; gap: 9px; font-weight: 400; }
-#janela-pausas input, #janela-voz input { width: 18px; height: 18px; margin: 0; accent-color: var(--azul); }
+#janela-pausas input, #janela-voz input { width: 18px; height: 18px; margin: 0; accent-color: var(--acao); }
 #janela-pausas p { min-height: 1.5em; }
 #janela-ajuda dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; margin: 16px 0; }
 #janela-ajuda dt { font-weight: 600; }

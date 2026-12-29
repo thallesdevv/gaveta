@@ -15,15 +15,15 @@
 <meta property="og:image:height" content="630">
 <meta property="og:locale" content="pt_BR">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#ffffff">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2316202e'/><path d='M8 8.500h16v15H8zM8 16h16M14 12.200h4M14 19.800h4' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+<meta name="theme-color" content="#dbe7e3">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2317423d'/><path d='M8 8.500h16v15H8zM8 16h16M14 12.200h4M14 19.800h4' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>">
 <link rel="stylesheet" href="/estilo.css">
 <link rel="stylesheet" href="/estudio.css">
 </head>
 <body>
 <aside>
   <header>
-    <svg class="marca" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#16202e"/><path d="M8 8.500h16v15H8zM8 16h16M14 12.200h4M14 19.800h4" fill="none" stroke="#fff" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <svg class="marca" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#17423d"/><path d="M8 8.500h16v15H8zM8 16h16" fill="none" stroke="#fff" stroke-width="1.800" stroke-linejoin="round"/><path d="M14 12.200h4M14 19.800h4" stroke="#f0b541" stroke-width="2.200" stroke-linecap="round"/></svg>
     <h1>Gaveta</h1>
     <button class="forte" id="novo"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Novo post</button>
     <button id="menu" aria-expanded="false">Menu</button>
@@ -66,9 +66,7 @@
         <h2 id="saudacao"></h2>
         <p>Acompanhe seus posts e escreva o próximo.</p>
       </div>
-      <div class="acoes">
-        <button id="video-agora">Criar vídeo</button>
-      </div>
+      <button id="proximo" hidden><span>Próximo post</span><strong></strong><span></span></button>
     </div>
     <p id="lembrete-copia" hidden>Baixe uma cópia. <a href="/api/copia" download>Baixar cópia</a></p>
     <div id="armario" role="group" aria-label="Situação dos posts"></div>
@@ -472,7 +470,7 @@
 
 <dialog id="vindas" aria-labelledby="vindas-titulo">
 <div>
-  <svg class="marca" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#16202e"/><path d="M8 8.500h16v15H8zM8 16h16M14 12.200h4M14 19.800h4" fill="none" stroke="#fff" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <svg class="marca" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#17423d"/><path d="M8 8.500h16v15H8zM8 16h16" fill="none" stroke="#fff" stroke-width="1.800" stroke-linejoin="round"/><path d="M14 12.200h4M14 19.800h4" stroke="#f0b541" stroke-width="2.200" stroke-linecap="round"/></svg>
   <h2 id="vindas-titulo">Boas-vindas ao Gaveta</h2>
   <p>Planeje, escreva e publique no LinkedIn em um só lugar. Grátis e sem cadastro.</p>
   <ul id="vindas-passos">
